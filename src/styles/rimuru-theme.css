@@ -1,0 +1,421 @@
+:root {
+  --rm-bg: rgb(var(--rm-50));
+  --rm-bg-soft: rgb(var(--rm-100));
+  --rm-surface: #ffffff;
+  --rm-surface-alt: rgb(var(--rm-50));
+  --rm-border: rgb(var(--rm-200));
+  --rm-border-strong: rgb(var(--rm-300));
+  --rm-accent: rgb(var(--rm-500));
+  --rm-accent-soft: rgb(var(--rm-100));
+  --rm-accent-hover: rgb(var(--rm-600));
+  --rm-ink: rgb(var(--rm-800));
+  --rm-muted: rgb(var(--rm-700));
+  --rm-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  --rm-radius-lg: 10px;
+  --rm-radius-md: 7px;
+  --rm-radius-sm: 5px;
+}
+
+.rm-ico {
+  display: inline-block;
+  vertical-align: -0.18em;
+  flex-shrink: 0;
+}
+
+html, body {
+  background: rgb(var(--rm-50)) !important;
+  color: rgb(var(--rm-800)) !important;
+}
+
+body.meowSiteDark,
+body.meowDark,
+body.dark {
+  --rm-bg: rgb(var(--rm-900));
+  --rm-bg-soft: rgb(var(--rm-800));
+  --rm-surface: rgb(var(--rm-900));
+  --rm-surface-alt: rgb(var(--rm-800));
+  --rm-border: rgb(var(--rm-700));
+  --rm-border-strong: rgb(var(--rm-600));
+  --rm-accent: rgb(var(--rm-400));
+  --rm-accent-soft: rgb(var(--rm-800));
+  --rm-accent-hover: rgb(var(--rm-300));
+  --rm-ink: rgb(var(--rm-50));
+  --rm-muted: rgb(var(--rm-200));
+  --rm-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  background: rgb(var(--rm-900)) !important;
+  color: rgb(var(--rm-50)) !important;
+}
+
+.meowAgeBox,
+#loginPage .meowLoginBox,
+.meowFairyHero,
+#meowFeaturedFive,
+#meowFeaturedFive .mf-card,
+.meowGenrePanel,
+.meowWelcomeGlass,
+.meowWalletBar,
+#meow-quick-nav,
+#meow-contact,
+.meowStoryDetail,
+.meowStoryMetaPanel,
+.meowDetailMetaPanel,
+.meowStoryPriceBox,
+.meowStoryReactions,
+.meowStoryCommentsCard,
+.meowStoryShareBox,
+.meowStoryCard,
+.meowChapterItem,
+.meowLockBox,
+.readerSettingsPanel,
+.meowTTSPanel,
+.meowRankingPanel,
+.meowProfileShell,
+#meowIntegratedWallet,
+.miw-card,
+.miw-panel {
+  border-radius: var(--rm-radius-lg) !important;
+  box-shadow: var(--rm-shadow) !important;
+  clip-path: none !important;
+}
+
+button:not(.mf-dot):not(.meowProfileTrigger):not(.meowAvatarLogoutIcon):not(.meow-audio-trigger):not(#meowSideTheme),
+.meowBtn,
+.meowLoginBtn,
+.meowGoogleLoginBtn,
+.meowShelfTab,
+.meowReadAction,
+.meowBuyButton,
+.meowBulkOpen,
+.meowStoryCommentsLoad,
+.meowStoryCopyLink,
+.meowCopyBtn,
+.meowBackBtn,
+.meowGenreBackHome,
+.meowTopWalletLink,
+.meowTopBtn,
+.meowSideHamb,
+.meowChatIcon,
+.meowHeaderNotifyBell,
+.meowReaderBtn,
+.meowReaderNav,
+.meowInput,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea,
+.meowTag,
+.meowTags span,
+.meowHeaderSearch,
+#meow-quick-nav .mqn-link,
+.meowSideMenu button,
+.meowCommentForm input,
+.meowCommentForm button {
+  border-radius: var(--rm-radius-md) !important;
+}
+
+.meowBadge,
+.mf-status,
+.meowChapterBadge,
+.meowAnnouncementLabel {
+  border-radius: var(--rm-radius-sm) !important;
+}
+
+.meowTopbar {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-bottom: 1px solid var(--rm-border) !important;
+  box-shadow: 0 1px 6px rgb(var(--rm-500) / 0.08) !important;
+  backdrop-filter: blur(10px) !important;
+  gap: 8px !important;
+  padding: 8px 12px !important;
+}
+body.meowSiteDark .meowTopbar,
+body.meowDark .meowTopbar {
+  background: rgb(var(--rm-900) / 0.94) !important;
+  border-bottom-color: var(--rm-border) !important;
+}
+
+.meowTopbar .meowSideHamb,
+.meowTopbar .meowChatIcon,
+.meowTopbar .meowTopBtn,
+.meowTopbar .meowHeaderNotifyBell,
+.meowTopWalletLink,
+.meowTopWalletMini {
+  background: var(--rm-surface-alt) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+  box-shadow: none !important;
+}
+
+.meowTopbar .meowSideHamb:hover,
+.meowTopbar .meowChatIcon:hover,
+.meowTopbar .meowTopBtn:hover,
+.meowTopWalletLink:hover {
+  background: var(--rm-accent-soft) !important;
+  border-color: var(--rm-accent) !important;
+}
+
+.meowHeaderSearch {
+  background: var(--rm-surface-alt) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+.meowHeaderSearch input {
+  color: var(--rm-ink) !important;
+}
+
+.meowAnnouncementTicker {
+  background: var(--rm-surface) !important;
+  border-bottom: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+.meowAnnouncementLabel {
+  background: var(--rm-accent) !important;
+  color: #ffffff !important;
+}
+
+.meowSideMenu {
+  background: var(--rm-surface) !important;
+  border-right: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+.meowSideMenu .meowSideHeading {
+  color: var(--rm-accent) !important;
+  font-size: 11px !important;
+  letter-spacing: 0.08em !important;
+  border-bottom: 1px solid var(--rm-border) !important;
+  padding-bottom: 4px !important;
+  margin-top: 12px !important;
+}
+.meowSideMenu button {
+  color: var(--rm-ink) !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+}
+.meowSideMenu button:hover {
+  background: var(--rm-accent-soft) !important;
+  border-color: var(--rm-border) !important;
+}
+.meowSideFoot {
+  background: var(--rm-surface-alt) !important;
+  border-top: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+
+.meowFairyHero {
+  background: linear-gradient(135deg, var(--rm-surface) 0%, var(--rm-bg-soft) 100%) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+  padding: 18px 20px !important;
+}
+body.meowSiteDark .meowFairyHero,
+body.meowDark .meowFairyHero {
+  background: linear-gradient(135deg, var(--rm-surface) 0%, var(--rm-surface-alt) 100%) !important;
+}
+.meowFairyEyebrow {
+  background: var(--rm-accent-soft) !important;
+  color: var(--rm-accent) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  border-radius: var(--rm-radius-sm) !important;
+  font-weight: 700 !important;
+}
+.meowFairyHero h1 {
+  color: var(--rm-ink) !important;
+}
+.meowWelcomeGuide {
+  color: var(--rm-muted) !important;
+}
+
+#meowFeaturedFive {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border) !important;
+  padding: 10px !important;
+}
+#meowFeaturedFive .mf-card {
+  background: linear-gradient(145deg, var(--rm-bg-soft), var(--rm-surface)) !important;
+}
+#meowFeaturedFive .mf-info h3 {
+  color: #ffffff !important;
+  text-shadow: 0 2px 6px rgba(10, 25, 42, 0.85) !important;
+}
+#meowFeaturedFive .mf-meta,
+#meowFeaturedFive .mf-meta .mf-author,
+#meowFeaturedFive .mf-meta .mf-genre {
+  color: var(--rm-bg-soft) !important;
+  text-shadow: 0 1px 4px rgba(10, 25, 42, 0.85) !important;
+}
+#meowFeaturedFive .mf-more {
+  background: var(--rm-accent) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+}
+#meowFeaturedFive .mf-dot {
+  background: var(--rm-border-strong) !important;
+}
+#meowFeaturedFive .mf-dot.active {
+  background: var(--rm-accent) !important;
+  border-radius: 4px !important;
+}
+
+.meowShelfTabs {
+  gap: 8px !important;
+}
+.meowShelfTab {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+  box-shadow: none !important;
+}
+.meowShelfTab.active {
+  background: var(--rm-accent) !important;
+  border-color: var(--rm-accent) !important;
+  color: #ffffff !important;
+}
+.meowGenrePanel,
+.meowShelfNote,
+.meowWelcomeGlass,
+.meowWalletBar {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+.meowWelcomeHeading,
+.meowGenreHeading {
+  color: var(--rm-accent) !important;
+}
+.meowWalletLink,
+.meowCopyBtn,
+.meowStoryCopyLink {
+  background: var(--rm-accent-soft) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  color: var(--rm-ink) !important;
+}
+.meowWalletLink:hover,
+.meowCopyBtn:hover,
+.meowStoryCopyLink:hover {
+  background: var(--rm-accent) !important;
+  color: #ffffff !important;
+}
+
+.meowStoryCard {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border) !important;
+}
+.meowStoryCard:hover {
+  border-color: var(--rm-accent) !important;
+}
+.meowStoryCard img {
+  border-radius: var(--rm-radius-md) !important;
+}
+
+.meowStoryDetail,
+.meowDetailMetaPanel,
+.meowStoryPriceBox,
+.meowStoryReactions,
+.meowStoryCommentsCard,
+.meowStoryShareBox,
+#meow-contact,
+#meow-quick-nav {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+
+.meowReadAction,
+.meowBuyButton,
+.meowLoginBtn,
+.meowAgeYes,
+.meowCommentForm button {
+  background: var(--rm-accent) !important;
+  border: 1px solid var(--rm-accent) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+.meowReadAction:hover,
+.meowBuyButton:hover,
+.meowLoginBtn:hover,
+.meowAgeYes:hover {
+  background: var(--rm-accent-hover) !important;
+}
+.meowReadAction.secondary,
+.meowBulkOpen,
+.meowStoryCommentsLoad,
+.meowBackBtn,
+.meowGenreBackHome,
+.meowAgeNo {
+  background: var(--rm-surface-alt) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  color: var(--rm-ink) !important;
+}
+
+.meowChapterItem {
+  background: var(--rm-surface-alt) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+.meowChapterItem:hover {
+  border-color: var(--rm-accent) !important;
+  background: var(--rm-accent-soft) !important;
+}
+
+.meowTags span,
+.meowTag {
+  background: var(--rm-accent-soft) !important;
+  border: 1px solid var(--rm-border) !important;
+  color: var(--rm-ink) !important;
+}
+
+.meowCommentBubble {
+  background: var(--rm-accent-soft) !important;
+  color: var(--rm-accent) !important;
+  border-radius: var(--rm-radius-md) !important;
+}
+
+#loginPage .meowLoginBox,
+.meowAgeBox {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  color: var(--rm-ink) !important;
+}
+.meowLoginTitle,
+.meowPrincessSubtitle {
+  color: var(--rm-accent) !important;
+}
+.meowAuthTabs button {
+  background: var(--rm-surface-alt) !important;
+  color: var(--rm-muted) !important;
+  border: 1px solid var(--rm-border) !important;
+}
+.meowAuthTabs button.active {
+  background: var(--rm-accent) !important;
+  color: #ffffff !important;
+  border-color: var(--rm-accent) !important;
+}
+
+.meowReaderTop,
+.meowReaderBottom {
+  border-color: var(--rm-border) !important;
+}
+.meowReaderBtn,
+.meowReaderNav {
+  border-radius: var(--rm-radius-md) !important;
+}
+.readerSettingsPanel,
+.meowLockBox,
+.meowTTSPanel {
+  background: var(--rm-surface) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  color: var(--rm-ink) !important;
+}
+.meowCloseLock {
+  background: var(--rm-accent) !important;
+  color: #ffffff !important;
+}
+
+#meow-contact .mc-circle {
+  background: var(--rm-accent-soft) !important;
+  color: var(--rm-accent) !important;
+  border: 1px solid var(--rm-border-strong) !important;
+  border-radius: var(--rm-radius-md) !important;
+}

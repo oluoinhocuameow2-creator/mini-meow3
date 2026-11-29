@@ -1,0 +1,535 @@
+import { workerApi } from './api';
+
+const DB =
+  import.meta.env.VITE_FIREBASE_DATABASE_URL ||
+  'https://olncm-fa88c-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const memoryCache = new Map();
+const inflight = new Map();
+
+function getCached(key) {
+  const hit = memoryCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.time > CACHE_TTL_MS) {
+    memoryCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setCached(key, data) {
+  memoryCache.set(key, { time: Date.now(), data });
+  return data;
+}
+
+export function clearStoryCache(prefix = '') {
+  if (!prefix) {
+    memoryCache.clear();
+    return;
+  }
+  for (const k of memoryCache.keys()) {
+    if (k.startsWith(prefix)) memoryCache.delete(k);
+  }
+}
+
+async function getJson(path) {
+  const res = await fetch(`${DB}${path}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function normalizeStatus(raw) {
+  const s = String(raw || '').toLowerCase();
+  if (/full|hoàn|hoan|complete/.test(s)) return 'FULL';
+  return 'ĐANG RA';
+}
+
+function normalizeTags(raw) {
+  if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
+  if (raw && typeof raw === 'object') return Object.values(raw).filter(Boolean).map(String);
+  if (typeof raw === 'string') return raw.split(/[,·|]/).map((x) => x.trim()).filter(Boolean);
+  return [];
+}
+
+export async function fetchHomeData() {
+  const key = 'home_data';
+  const cached = getCached(key);
+  if (cached) return cached;
+  if (inflight.has(key)) return inflight.get(key);
+
+  const req = (async () => {
+    let bannerRaw = [];
+    let tagsRaw = [];
+    let catalogRaw = {};
+    let accountsCount = 0;
+    let editorsRaw = [];
+    let assetsRaw = {};
+    const edgeData = await workerApi.publicHome().catch(() => null);
+    if (edgeData && edgeData.ok) {
+      bannerRaw = edgeData.banner || [];
+      tagsRaw = edgeData.tags || [];
+      catalogRaw = edgeData.catalog || {};
+      accountsCount = Number(edgeData.accountsCount) || 0;
+      editorsRaw = Array.isArray(edgeData.editors) ? edgeData.editors : Object.values(edgeData.editors || {});
+      assetsRaw = edgeData.assets && typeof edgeData.assets === 'object' ? edgeData.assets : {};
+    } else {
+      let edMap = {};
+      [bannerRaw, tagsRaw, catalogRaw, edMap, assetsRaw] = await Promise.all([
+        getJson('/featuredBanner.json').catch(() => []),
+        getJson('/settings/tags.json').catch(() => []),
+        getJson('/storyCatalog.json').catch(() => ({})),
+        getJson('/meowEditors.json').catch(() => ({})),
+        getJson('/miniMeowAdminConfig/assets.json').catch(() => ({})),
+      ]);
+      editorsRaw = Object.values(edMap || {});
+    }
+    const assets = {
+      header: String(assetsRaw?.header || '').trim(),
+      login: String(assetsRaw?.login || '').trim(),
+      footer: String(assetsRaw?.footer || '').trim(),
+    };
+    const editors = (Array.isArray(editorsRaw) ? editorsRaw : Object.values(editorsRaw || {}))
+      .filter((e) => e && e.id && e.active !== false)
+      .map((e) => ({
+        id: String(e.id),
+        name: String(e.name || e.id),
+        avatar: String(e.avatar || ''),
+        bio: String(e.bio || ''),
+        totalDonate: Number(e.totalDonate) || 0,
+      }));
+
+    const bannerList = (Array.isArray(bannerRaw) ? bannerRaw : Object.values(bannerRaw || {}))
+      .filter((x) => x && typeof x === 'object')
+      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+      .slice(0, 5)
+      .map((b, idx) => ({
+        id: String(b.id || b.storyId || `banner-${idx}`),
+        title: b.title || b.name || 'Truyện nổi bật',
+        author: b.author || b.authorName || '',
+        cover: b.cover || b.coverUrl || b.image || '',
+        status: normalizeStatus(b.status || b.state),
+        tags: normalizeTags(b.tags || b.genre),
+      }));
+
+    const tags = normalizeTags(tagsRaw);
+
+    const recentChapters = [];
+    const stories = Object.entries(catalogRaw || {}).map(([id, val]) => {
+      const info = val?.info && typeof val.info === 'object' ? { ...val.info, ...val } : val || {};
+      const chObj = val?.chapters || {};
+      const chEntries = Array.isArray(chObj)
+        ? chObj.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
+        : Object.entries(chObj).filter(([, c]) => c);
+
+      let totalViews = 0;
+      let totalWords = 0;
+      const storyTitle = info.title || info.name || info.storyName || id;
+      const storyCover = info.cover || info.coverUrl || info.image || '';
+
+      chEntries.forEach(([cid, c]) => {
+        totalViews += Number(c?.views) || 0;
+        totalWords += Number(c?.wordCount || c?.words || 0) || 0;
+        const chTime = Number(c?.updatedAt || c?.createdAt || 0);
+        if (chTime > 0 && (!c.vip || Number(c.price) > 0 || !c.vip)) {
+          recentChapters.push({
+            storyId: id,
+            storyTitle,
+            cover: storyCover,
+            chapterId: cid,
+            chapterTitle: c.title || c.name || `Chương ${cid}`,
+            updatedAt: chTime,
+          });
+        }
+      });
+
+      if (totalWords === 0) {
+        totalWords = Number(info.totalWords || info.wordCount || info.words || 0) || 0;
+      }
+
+      return {
+        id,
+        title: storyTitle,
+        author: info.author || info.authorName || '',
+        uploaderId: String(info.uploaderId || ''),
+        uploaderName: String(info.uploaderName || ''),
+        cover: storyCover,
+        status: normalizeStatus(info.status || info.state),
+        tags: normalizeTags(info.tags || info.genre || info.categories),
+        fullPrice: Number(info.fullPrice ?? info.price ?? 0) || 0,
+        chaptersCount: chEntries.length,
+        totalViews,
+        totalWords,
+        createdAt: Number(info.createdAt || info.updatedAt || 0),
+        updatedAt: Number(info.updatedAt || info.createdAt || 0),
+      };
+    });
+
+    recentChapters.sort((a, b) => b.updatedAt - a.updatedAt);
+
+    return setCached(key, { bannerList, tags, stories, accountsCount, editors, assets, recentChapters: recentChapters.slice(0, 8) });
+  })().finally(() => inflight.delete(key));
+
+  inflight.set(key, req);
+  return req;
+}
+
+export async function fetchStoryDetail(storyId) {
+  const key = `story_${storyId}`;
+  const cached = getCached(key);
+  if (cached) return cached;
+  if (inflight.has(key)) return inflight.get(key);
+
+  const req = (async () => {
+    const [infoRaw, chaptersRaw] = await Promise.all([
+      getJson(`/stories/${storyId}/info.json`).catch(() => null),
+      getJson(`/storyCatalog/${storyId}/chapters.json`).catch(() => null),
+    ]);
+
+    const info = infoRaw || {};
+    const entries = Array.isArray(chaptersRaw)
+      ? chaptersRaw.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
+      : Object.entries(chaptersRaw || {}).filter(([, c]) => c);
+
+    const chapters = entries.map(([cid, c]) => ({
+      id: cid,
+      title: c.title || c.name || `Chương ${cid}`,
+      vip: Boolean(c.vip),
+      price: Number(c.price) || 0,
+      requiredPoints: Number(c.requiredPoints || c.pointsRequired || c.points) || 0,
+      wordCount: Number(c.wordCount) || 0,
+      views: Number(c.views) || 0,
+      endBadge: String(c.endBadge ?? c.chapterEnding ?? c.endingBadge ?? c.endType ?? c.chapterEndStatus ?? '').trim(),
+    }));
+
+    return setCached(key, {
+      id: storyId,
+      title: info.title || info.name || storyId,
+      author: info.author || info.authorName || '',
+      uploaderId: String(info.uploaderId || ''),
+      uploaderName: String(info.uploaderName || ''),
+      cover: info.cover || info.coverUrl || '',
+      blogUrl: String(
+        info.blogUrl || info.blogLink || info.blogURL || info.postUrl || info.sourceUrl || info.link || ''
+      ).trim(),
+      status: normalizeStatus(info.status || info.state),
+      summary: info.summary || info.synopsis || info.description || '',
+      fullPrice: Number(info.fullPrice || info.price) || 0,
+      tags: normalizeTags(info.tags || info.genre),
+      chapters,
+    });
+  })().finally(() => inflight.delete(key));
+
+  inflight.set(key, req);
+  return req;
+}
+
+function decodeHtmlEntities(str) {
+  if (!str || typeof document === 'undefined') return String(str || '');
+  const txt = document.createElement('textarea');
+  txt.innerHTML = str;
+  return txt.value.replace(/\u00a0/g, ' ');
+}
+
+export async function fetchChapterContent(storyId, chapterId, customerId = '') {
+  const key = `chap_${storyId}_${chapterId}_${customerId || 'guest'}`;
+  const cached = getCached(key);
+  if (cached) return cached;
+  if (inflight.has(key)) return inflight.get(key);
+
+  const req = (async () => {
+    const res = await workerApi.readChapter(storyId, chapterId, customerId).catch(() => null);
+    const ch = res?.chapter || null;
+    const rawText = ch?.content || ch?.text || ch?.body || '';
+    const withNewlines = String(rawText)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+
+    const plain = decodeHtmlEntities(withNewlines)
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+
+    const paragraphs = plain
+      ? plain.split(/\n+/).map((x) => x.trim()).filter(Boolean)
+      : ['Chương này chưa có nội dung hoặc đang được cập nhật.'];
+
+    return setCached(key, {
+      title: decodeHtmlEntities(ch?.title || `Chương ${chapterId}`),
+      paragraphs,
+    });
+  })().finally(() => inflight.delete(key));
+
+  inflight.set(key, req);
+  return req;
+}
+
+export async function fetchCommunityMeta() {
+  const key = 'community_meta';
+  const cached = getCached(key);
+  if (cached) return cached;
+  if (inflight.has(key)) return inflight.get(key);
+
+  const req = (async () => {
+    const [annRaw, roomsRaw] = await Promise.all([
+      getJson('/meowAnnouncements.json').catch(() => ({})),
+      getJson('/meowChat/rooms.json').catch(() => ({})),
+    ]);
+
+    const announcements = Object.entries(annRaw || {})
+      .map(([id, v]) => ({
+        id,
+        text: decodeHtmlEntities(String(v?.title || v?.text || v?.html || '').replace(/<[^>]+>/g, ' ').trim()),
+        active: v?.active !== false,
+        order: Number(v?.order) || 0,
+      }))
+      .filter((x) => x.text)
+      .sort((a, b) => a.order - b.order);
+
+    const roomsObj = roomsRaw && typeof roomsRaw === 'object' ? roomsRaw : {};
+    const generalRoom = {
+      id: 'general',
+      name: roomsObj.general?.name || 'Phòng chung',
+      locked: Boolean(roomsObj.general?.locked),
+    };
+    const otherRooms = Object.entries(roomsObj)
+      .filter(([id]) => id !== 'general')
+      .map(([id, v]) => ({
+        id,
+        name: v?.name || id,
+        locked: Boolean(v?.locked),
+      }));
+    const chatRooms = [generalRoom, ...otherRooms];
+
+    return setCached(key, { announcements, chatRooms });
+  })().finally(() => inflight.delete(key));
+
+  inflight.set(key, req);
+  return req;
+}
+
+export async function fetchStoryCommunity(storyId) {
+  const key = `story_community_${storyId}`;
+  const cached = getCached(key);
+  if (cached) return cached;
+
+  const [cmtRaw, reactRaw] = await Promise.all([
+    getJson(`/meowStoryComments/${encodeURIComponent(storyId)}.json`).catch(() => ({})),
+    getJson(`/meowStoryReactions/${encodeURIComponent(storyId)}.json`).catch(() => ({})),
+  ]);
+
+  const comments = Object.entries(cmtRaw || {})
+    .map(([id, v]) => ({
+      id,
+      customerId: String(v?.customerId || ''),
+      author: v?.name || v?.customerName || v?.author || 'Độc giả',
+      avatar: String(v?.avatar || ''),
+      text: decodeHtmlEntities(String(v?.text || v?.comment || v?.content || '').trim()),
+      createdAt: Number(v?.createdAt) || 0,
+      replies: Object.entries(v?.replies || {})
+        .map(([rid, rv]) => ({
+          id: rid,
+          customerId: String(rv?.customerId || ''),
+          author: rv?.name || rv?.author || 'Độc giả',
+          avatar: String(rv?.avatar || ''),
+          text: decodeHtmlEntities(String(rv?.text || rv?.content || '').trim()),
+          createdAt: Number(rv?.createdAt) || 0,
+        }))
+        .filter((r) => r.text)
+        .sort((a, b) => a.createdAt - b.createdAt),
+    }))
+    .filter((c) => c.text)
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const reactions = {};
+  Object.values(reactRaw || {}).forEach((item) => {
+    const r = typeof item === 'string' ? item : item?.reaction || item?.emoji;
+    if (r) reactions[r] = (reactions[r] || 0) + 1;
+  });
+
+  return setCached(key, { comments, reactions });
+}
+
+export async function fetchWalletExtra(customerId) {
+  if (!customerId) return { transactions: [], purchases: [] };
+  const key = `wallet_extra_${customerId}`;
+  const cached = getCached(key);
+  if (cached) return cached;
+
+  const data = await workerApi.walletExtra(customerId).catch(() => ({ transactions: [], purchases: [] }));
+  return setCached(key, {
+    transactions: Array.isArray(data?.transactions) ? data.transactions : [],
+    purchases: Array.isArray(data?.purchases) ? data.purchases : [],
+  });
+}
+
+export async function fetchCustomerAccess(customerId) {
+  if (!customerId) {
+    return {
+      books: {},
+      chapterVip: {},
+      follows: {},
+      purchases: {},
+      readingHistory: {},
+      staffRole: '',
+      isEditor: false,
+      editorProfile: null,
+      earnedPoints: 0,
+      availablePoints: 0,
+      eligibleAmount: 0,
+    };
+  }
+  return workerApi.customerMe(customerId);
+}
+
+export async function toggleStoryFollow(customerId, storyId, shouldFollow) {
+  await workerApi.toggleFollow(customerId, storyId, shouldFollow);
+}
+
+export async function postStoryComment(storyId, { customerId, author, text }) {
+  const res = await workerApi.postComment(storyId, { customerId, author, text });
+  clearStoryCache(`story_community_${storyId}`);
+  clearStoryCache('recent_comments');
+  return res;
+}
+
+export async function setStoryReaction(storyId, userKey, emoji) {
+  const res = await workerApi.setReaction(storyId, userKey, emoji);
+  clearStoryCache(`story_community_${storyId}`);
+  return res;
+}
+
+export async function postStoryReply(storyId, commentId, { customerId, author, text }) {
+  const res = await workerApi.postReply(storyId, commentId, { customerId, author, text });
+  clearStoryCache(`story_community_${storyId}`);
+  clearStoryCache('recent_comments');
+  return res;
+}
+
+export async function deleteStoryComment(storyId, commentId, customerId = '') {
+  await workerApi.deleteComment(storyId, commentId, customerId);
+  clearStoryCache(`story_community_${storyId}`);
+  clearStoryCache('recent_comments');
+}
+
+export async function deleteStoryReply(storyId, commentId, replyId, customerId = '') {
+  await workerApi.deleteReply(storyId, commentId, replyId, customerId);
+  clearStoryCache(`story_community_${storyId}`);
+  clearStoryCache('recent_comments');
+}
+
+export function canSeeAuthor(authorName, stories = [], access = null) {
+  if (access?.staffRole) return true;
+  const target = String(authorName || '').trim().toLocaleLowerCase('vi');
+  if (!target) return false;
+  const boughtIds = new Set();
+  Object.entries(access?.books || {}).forEach(([sid, val]) => {
+    if (val) boughtIds.add(String(sid));
+  });
+  Object.values(access?.purchases || {}).forEach((p) => {
+    if (p?.storyId) boughtIds.add(String(p.storyId));
+  });
+  if (boughtIds.size === 0) return false;
+  return stories.some(
+    (s) => boughtIds.has(String(s.id)) && String(s.author || '').trim().toLocaleLowerCase('vi') === target
+  );
+}
+
+export async function fetchRecentComments(stories = []) {
+  const key = 'recent_comments';
+  const cached = getCached(key);
+  if (cached) return cached;
+
+  const titleMap = {};
+  stories.forEach((s) => {
+    titleMap[s.id] = s.title;
+  });
+
+  const edgeRes = await workerApi.publicRecentComments().catch(() => null);
+  if (edgeRes && edgeRes.ok && Array.isArray(edgeRes.comments)) {
+    const rows = edgeRes.comments.map((c) => ({
+      ...c,
+      type: c.type || (c.chapterId ? (c.paraKey ? 'paragraph' : 'chapter') : 'story'),
+      storyTitle: titleMap[c.storyId] || c.storyId,
+      text: decodeHtmlEntities(String(c.text || '').trim()),
+      replies: Array.isArray(c.replies)
+        ? c.replies.map((r) => ({ ...r, text: decodeHtmlEntities(String(r.text || '').trim()) }))
+        : [],
+    }));
+    return setCached(key, rows.slice(0, 120));
+  }
+
+  const [raw, readerRaw] = await Promise.all([
+    getJson('/meowStoryComments.json').catch(() => ({})),
+    getJson('/readerCommunity.json').catch(() => ({})),
+  ]);
+  const rows = [];
+  Object.entries(raw || {}).forEach(([storyId, cmts]) => {
+    Object.entries(cmts || {}).forEach(([id, c]) => {
+      const txt = decodeHtmlEntities(String(c?.text || c?.comment || '').trim());
+      if (!txt) return;
+      const replies = Object.entries(c?.replies || {})
+        .filter(([, r]) => r && typeof r.text === 'string' && r.text.trim())
+        .map(([rid, r]) => ({
+          id: rid,
+          author: r.name || r.username || 'Độc giả',
+          avatar: String(r.avatar || ''),
+          text: decodeHtmlEntities(String(r.text || '').trim()),
+          createdAt: Number(r.createdAt || r.at) || 0,
+        }));
+      rows.push({
+        id,
+        type: 'story',
+        storyId,
+        chapterId: '',
+        paraKey: '',
+        storyTitle: titleMap[storyId] || storyId,
+        author: c?.name || c?.customerName || 'Độc giả',
+        avatar: String(c?.avatar || ''),
+        text: txt,
+        replies,
+        createdAt: Math.max(Number(c?.createdAt) || 0, ...replies.map((r) => r.createdAt)),
+      });
+    });
+  });
+  Object.entries(readerRaw || {}).forEach(([sidKey, chaps]) => {
+    const storyId = decodeURIComponent(sidKey);
+    Object.entries(chaps || {}).forEach(([cidKey, chapNode]) => {
+      const chapterId = decodeURIComponent(cidKey);
+      Object.entries(chapNode?.threads || {}).forEach(([rawPara, items]) => {
+        const m = String(rawPara || '').match(/^paragraph[:_-]?(\d+)$/i);
+        const normPara = rawPara === 'chapter' ? 'chapter' : m ? m[1] : String(rawPara || 'chapter');
+        const isChap = normPara === 'chapter';
+        Object.entries(items || {}).forEach(([id, c]) => {
+          const txt = decodeHtmlEntities(String(c?.text || '').trim());
+          if (!txt) return;
+          rows.push({
+            id: `rc_${cidKey}_${rawPara}_${id}`,
+            type: isChap ? 'chapter' : 'paragraph',
+            storyId,
+            chapterId,
+            paraKey: isChap ? '' : normPara,
+            storyTitle: titleMap[storyId] || storyId,
+            author: c?.name || 'Độc giả',
+            avatar: String(c?.avatar || ''),
+            text: txt,
+            replies: [],
+            createdAt: Number(c?.at) || 0,
+          });
+        });
+      });
+    });
+  });
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  return setCached(key, rows.slice(0, 120));
+}
+
+export async function fetchWealthRanking() {
+  const key = 'wealth_ranking';
+  const cached = getCached(key);
+  if (cached) return cached;
+
+  const res = await workerApi.publicRanking().catch(() => ({ ranking: [] }));
+  const list = Array.isArray(res?.ranking) ? res.ranking : [];
+  return setCached(key, list);
+}

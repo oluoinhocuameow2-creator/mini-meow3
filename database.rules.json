@@ -1,0 +1,66 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "storyCatalog": {
+      ".read": true,
+      ".write": false
+    },
+    "featuredBanner": {
+      ".read": true,
+      ".write": false
+    },
+    "settings": {
+      ".read": true,
+      ".write": false
+    },
+    "meowAnnouncements": {
+      ".read": true,
+      ".write": false
+    },
+    "meowStoryComments": {
+      ".read": true,
+      ".write": false,
+      "$storyId": {
+        ".indexOn": ["createdAt"]
+      }
+    },
+    "meowStoryReactions": {
+      ".read": true,
+      ".write": false
+    },
+    "readerCommunity": {
+      ".read": true,
+      ".write": false
+    },
+    "meowChat": {
+      ".read": true,
+      ".write": false,
+      "messages": {
+        "$room": {
+          ".indexOn": ["at", "createdAt"]
+        }
+      }
+    },
+    "miniMeowAdminConfig": {
+      ".read": true,
+      ".write": false
+    },
+    "meowEditors": {
+      ".read": true,
+      ".write": false
+    },
+    "stories": {
+      ".read": false,
+      ".write": false,
+      "$storyId": {
+        ".read": false,
+        ".write": false,
+        "info": {
+          ".read": true,
+          ".write": false
+        }
+      }
+    }
+  }
+}

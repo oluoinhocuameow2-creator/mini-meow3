@@ -1,0 +1,13 @@
+name = "mini-meow-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+FIREBASE_RTDB_URL = "https://olncm-fa88c-default-rtdb.asia-southeast1.firebasedatabase.app"
+# Thiết lập secret bằng lệnh:
+# npx wrangler secret put ADMIN_PASSWORD
+# npx wrangler secret put FIREBASE_DB_SECRET
+
+[[r2_buckets]]
+binding = "R2_MEDIA"
+bucket_name = "mini-meow-media"
