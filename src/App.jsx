@@ -836,8 +836,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                   const latestPin = pinnedList[pinnedList.length - 1];
                   return (
                     <div className="mb-2 space-y-1 rounded-btn border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0 truncate">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed">
                           <strong>📌 Tin ghim:</strong> {latestPin?.text || '[Ảnh]'}
                         </div>
                         {pinnedList.length > 1 && (
@@ -853,7 +853,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                       {showAllPins && pinnedList.length > 1 && (
                         <div className="max-h-24 space-y-1 overflow-y-auto border-t border-amber-200 pt-1 dark:border-amber-800">
                           {pinnedList.slice(0, -1).reverse().map((pm) => (
-                            <div key={pm.id} className="truncate opacity-90">
+                            <div key={pm.id} className="whitespace-pre-wrap break-words leading-relaxed opacity-90">
                               • <strong>{pm.sender}:</strong> {pm.text || '[Ảnh]'}
                             </div>
                           ))}
