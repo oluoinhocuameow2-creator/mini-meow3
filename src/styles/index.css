@@ -230,7 +230,7 @@ a:focus-visible {
   transform-origin: top center;
 }
 
-button.rounded-full:not([aria-label^='Banner']):not([aria-label='Đóng']),
+button.rounded-full:not([aria-label^='Banner']):not([aria-label='Đóng']):not([aria-label='Mở Góc quà Meow']),
 a.rounded-full {
   border-radius: 7px !important;
 }
