@@ -74,11 +74,54 @@ textarea {
     color 0.22s var(--rm-ease-smooth),
     box-shadow 0.24s var(--rm-ease-smooth),
     transform 0.26s var(--rm-ease-spring),
-    opacity 0.22s var(--rm-ease-smooth);
+    opacity 0.22s var(--rm-ease-smooth),
+    filter 0.2s var(--rm-ease-smooth);
+}
+
+@media (hover: hover) {
+  button:not(:disabled):not([class*='fixed']):not([class*='absolute']):hover {
+    transform: translateY(-1px);
+    filter: brightness(1.03);
+  }
+
+  button:not(:disabled):hover svg,
+  a:hover svg {
+    transform: scale(1.1) rotate(-4deg);
+  }
+
+  a.rounded-card:hover,
+  button.rounded-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+button svg,
+a svg {
+  transition: transform 0.28s var(--rm-ease-spring), opacity 0.2s var(--rm-ease-smooth);
+  transform-origin: center;
+}
+
+button:not(:disabled):active svg,
+a:active svg {
+  transform: scale(0.84) rotate(5deg);
+}
+
+button:not(:disabled):not([class*='fixed']):not([class*='absolute']):active {
+  transform: translateY(0.5px) scale(0.965);
 }
 
 button:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid rgb(var(--rm-400) / 0.7);
+  outline-offset: 2px;
 }
 
 @keyframes rmFadeSlide {
@@ -92,8 +135,102 @@ button:active:not(:disabled) {
   }
 }
 
+@keyframes rmBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rmModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rmPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rmTabIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rmIconPop {
+  0% {
+    transform: scale(0.76) rotate(-10deg);
+  }
+  60% {
+    transform: scale(1.16) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rmBellRing {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(14deg);
+  }
+  45% {
+    transform: rotate(-12deg);
+  }
+  70% {
+    transform: rotate(7deg);
+  }
+}
+
+.animate-rm-ico-pop {
+  animation: rmIconPop 0.34s var(--rm-ease-spring) both;
+}
+
+.animate-rm-bell {
+  animation: rmBellRing 0.48s var(--rm-ease-smooth) both;
+  transform-origin: top center;
+}
+
 .animate-rm-page {
-  animation: rmFadeSlide 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rmFadeSlide 0.26s var(--rm-ease-smooth) both;
+}
+
+.animate-rm-backdrop {
+  animation: rmBackdropIn 0.2s var(--rm-ease-smooth) both;
+}
+
+.animate-rm-modal {
+  animation: rmModalIn 0.26s var(--rm-ease-spring) both;
+}
+
+.animate-rm-pop {
+  animation: rmPopIn 0.2s var(--rm-ease-spring) both;
+}
+
+.animate-rm-tab {
+  animation: rmTabIn 0.22s var(--rm-ease-smooth) both;
 }
 
 @keyframes meowMarquee {

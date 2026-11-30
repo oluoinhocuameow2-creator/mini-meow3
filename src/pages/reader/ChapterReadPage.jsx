@@ -552,7 +552,7 @@ export default function ChapterReadPage() {
       </div>
 
       {showSettings && (
-        <div className="grid gap-3 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 sm:grid-cols-2 lg:grid-cols-5 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
+        <div className="animate-rm-pop grid gap-3 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 sm:grid-cols-2 lg:grid-cols-5 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
           <div>
             <div className="mb-1 font-semibold">Font chữ</div>
             <select
@@ -842,11 +842,11 @@ export default function ChapterReadPage() {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
+            className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
             onClick={() => setActiveParaKey(null)}
           >
             <div
-              className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs text-rimuru-800 shadow-2xl dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100"
+              className="animate-rm-modal flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs text-rimuru-800 shadow-2xl dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-rimuru-200 px-4 py-3 dark:border-rimuru-800">
@@ -912,11 +912,11 @@ export default function ChapterReadPage() {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+            className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
             onClick={() => setAutoNextConfirmOpen(false)}
           >
             <div
-              className="w-full max-w-md space-y-3 rounded-card border border-rimuru-200 bg-white p-5 text-xs text-rimuru-800 shadow-2xl dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100"
+              className="animate-rm-modal w-full max-w-md space-y-3 rounded-card border border-rimuru-200 bg-white p-5 text-xs text-rimuru-800 shadow-2xl dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="text-center text-lg">🌸 📖 ✨</div>

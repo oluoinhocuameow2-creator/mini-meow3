@@ -1,6 +1,36 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { animate, spring, stagger } from 'animejs';
+import {
+  Bell,
+  Bookmark,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileText,
+  Gamepad2,
+  Home,
+  LayoutGrid,
+  Lock,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Moon,
+  PenLine,
+  PlusCircle,
+  Search,
+  Settings,
+  ShoppingBag,
+  Shuffle,
+  Star,
+  Sun,
+  Ticket,
+  Trophy,
+  User,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { AudioProvider } from './contexts/AudioContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -14,9 +44,10 @@ import {
 import { compressImageToWebp, registerR2ConfirmHandler, uploadWebpToStorage } from './utils/imageWebp';
 import MusicPlayer from './components/MusicPlayer';
 import MeowGameModal from './components/MeowGameModal';
+import TurnstileBox, { useTurnstileConfig } from './components/TurnstileBox';
 import HomePage from './pages/reader/HomePage';
 import { canSeeAuthor, clearStoryCache, fetchCommunityMeta, fetchCustomerAccess, fetchHomeData, fetchWealthRanking } from './services/storyService';
-import { workerApi } from './services/api';
+import { getHumanGateToken, setHumanGateToken, workerApi } from './services/api';
 import {
   enableBrowserNotifications,
   getBrowserNotifyPermission,
@@ -46,14 +77,6 @@ const ChapterReadPage = lazy(() => import('./pages/reader/ChapterReadPage'));
 const WalletPage = lazy(() => import('./pages/reader/WalletPage'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 const EditorStudioPage = lazy(() => import('./pages/editor/EditorStudioPage'));
-
-function Svg({ children, className = 'h-4 w-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      {children}
-    </svg>
-  );
-}
 
 const DEMO_GENRES = ['Ngôn tình', 'Cổ đại', 'Hiện đại', 'Xuyên không', 'Huyền huyễn', 'Ngọt sủng'];
 const DEMO_AUTHORS = ['Meow Edit', 'Linh Lam', 'Tiểu Bạch'];
@@ -654,11 +677,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               aria-label="Mở menu"
               className="shrink-0 rounded-btn border border-rimuru-200 bg-rimuru-50 p-1.5 hover:border-rimuru-500 sm:p-2 dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
-              <Svg>
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="18" x2="21" y2="18" />
-              </Svg>
+              <Menu className="h-4 w-4" strokeWidth={1.9} />
             </button>
 
             <Link to="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -674,11 +693,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               to="/wallet"
               className="hidden items-center gap-1.5 rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-1.5 text-xs font-semibold hover:border-rimuru-500 sm:inline-flex dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
-              <Svg className="h-3.5 w-3.5 text-rimuru-500">
-                <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
-                <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
-                <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
-              </Svg>
+              <Wallet className="h-3.5 w-3.5 text-rimuru-500" strokeWidth={1.9} />
               <span className="opacity-75">Số dư:</span>
               <strong className="text-rimuru-600 dark:text-rimuru-300">{balance.toLocaleString('vi-VN')}đ</strong>
             </Link>
@@ -691,10 +706,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 : 'border-rimuru-200 bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/50'
             }`}
           >
-            <Svg className="h-4 w-4 opacity-60">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </Svg>
+            <Search className="h-4 w-4 opacity-60" strokeWidth={1.9} />
             <input
               type="search"
               value={topSearch}
@@ -746,9 +758,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 aria-label="Khung chat"
                 className="relative rounded-btn border border-rimuru-200 bg-rimuru-50 p-2 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
               >
-                <Svg>
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </Svg>
+                <MessageCircle key={popover === 'chat' ? 'chat-on' : 'chat-off'} className={`h-4 w-4 ${popover === 'chat' ? 'animate-rm-ico-pop' : ''}`} strokeWidth={1.9} />
                 {unreadChat > 0 && (
                   <span className="absolute -right-1 -top-1 rounded-tag bg-rimuru-500 px-1 text-[9px] text-white">
                     {unreadChat > 99 ? '99+' : unreadChat}
@@ -1091,10 +1101,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 aria-label="Thông báo"
                 className="relative rounded-btn border border-rimuru-200 bg-rimuru-50 p-2 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
               >
-                <Svg>
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </Svg>
+                <Bell key={popover === 'notify' ? 'bell-on' : 'bell-off'} className={`h-4 w-4 ${popover === 'notify' ? 'animate-rm-bell' : ''}`} strokeWidth={1.9} />
                 {unreadMailCount > 0 && (
                   <span className="absolute -right-1 -top-1 rounded-tag bg-rimuru-500 px-1 text-[9px] text-white">
                     {unreadMailCount > 99 ? '99+' : unreadMailCount}
@@ -1251,16 +1258,9 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               className="shrink-0 rounded-btn border border-rimuru-200 bg-rimuru-50 p-1.5 hover:border-rimuru-500 sm:p-2 dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
               {dark ? (
-                <Svg>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2" /><path d="M12 20v2" />
-                  <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-                  <path d="M2 12h2" /><path d="M20 12h2" />
-                </Svg>
+                <Sun key="sun" className="h-4 w-4 animate-rm-ico-pop" strokeWidth={1.9} />
               ) : (
-                <Svg>
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </Svg>
+                <Moon key="moon" className="h-4 w-4 animate-rm-ico-pop" strokeWidth={1.9} />
               )}
             </button>
 
@@ -1287,10 +1287,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                   onClick={onOpenAuth}
                   className="flex items-center gap-1.5 rounded-btn bg-rimuru-500 px-2 py-1.5 text-white hover:bg-rimuru-600 sm:px-2.5 sm:py-2"
                 >
-                  <Svg>
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </Svg>
+                  <User className="h-4 w-4" strokeWidth={1.9} />
                   <span className="hidden max-w-[120px] truncate sm:inline">{customer.name}</span>
                 </button>
               </div>
@@ -1301,10 +1298,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 aria-label="Tài khoản"
                 className="flex shrink-0 items-center gap-1.5 rounded-btn bg-rimuru-500 px-2 py-1.5 text-white hover:bg-rimuru-600 sm:px-2.5 sm:py-2"
               >
-                <Svg>
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </Svg>
+                <User className="h-4 w-4" strokeWidth={1.9} />
                 <span className="hidden sm:inline">Đăng nhập</span>
               </button>
             )}
@@ -1396,10 +1390,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
             onClick={onClose}
             className="rounded-btn border border-rimuru-200 p-1.5 hover:bg-rimuru-100 dark:border-rimuru-800 dark:hover:bg-rimuru-800"
           >
-            <Svg className="h-3.5 w-3.5">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </Svg>
+            <X className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
         </div>
 
@@ -1410,25 +1401,25 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
           </div>
 
           <button type="button" onClick={() => go('/')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></Svg>
+            <Home className="h-4 w-4" strokeWidth={1.9} />
             <span>Trang chủ</span>
           </button>
           <button type="button" onClick={() => go('/?new=1')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></Svg>
+            <Star className="h-4 w-4" strokeWidth={1.9} />
             <span>Truyện mới</span>
           </button>
           <button type="button" onClick={() => { onClose(); onOpenRanking(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></Svg>
+            <Trophy className="h-4 w-4" strokeWidth={1.9} />
             <span>Xếp hạng truyện</span>
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">TIỆN ÍCH</div>
           <button type="button" onClick={() => setGenreOpen((v) => !v)} className="flex w-full items-center justify-between rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
             <span className="flex items-center gap-2.5">
-              <Svg><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></Svg>
+              <LayoutGrid className="h-4 w-4" strokeWidth={1.9} />
               Thể loại
             </span>
-            <span>{genreOpen ? '⌃' : '⌄'}</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${genreOpen ? 'rotate-180' : ''}`} />
           </button>
           {genreOpen && (
             <div className="grid grid-cols-2 gap-1 pl-6 pr-2 pb-1">
@@ -1442,10 +1433,10 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
 
           <button type="button" onClick={() => setAuthorOpen((v) => !v)} className="flex w-full items-center justify-between rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
             <span className="flex items-center gap-2.5">
-              <Svg><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></Svg>
+              <PenLine className="h-4 w-4" strokeWidth={1.9} />
               Tác giả
             </span>
-            <span>{authorOpen ? '⌃' : '⌄'}</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${authorOpen ? 'rotate-180' : ''}`} />
           </button>
           {authorOpen && (
             <div className="flex flex-col gap-1 pl-6 pr-2 pb-1">
@@ -1462,53 +1453,53 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
           )}
 
           <button type="button" onClick={() => { onClose(); onOpenCheckin(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></Svg>
+            <Calendar className="h-4 w-4" strokeWidth={1.9} />
             <span>Góc quà Meow</span>
           </button>
           <button type="button" onClick={() => { onClose(); onOpenGame?.(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><rect x="2" y="6" width="20" height="12" rx="2" /><line x1="6" y1="12" x2="10" y2="12" /><line x1="8" y1="10" x2="8" y2="14" /></Svg>
+            <Gamepad2 className="h-4 w-4" strokeWidth={1.9} />
             <span>Game</span>
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">TRUYỆN</div>
           <button type="button" onClick={goRandomStory} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><polyline points="16 3 21 3 21 8" /><line x1="4" y1="20" x2="21" y2="3" /></Svg>
+            <Shuffle className="h-4 w-4" strokeWidth={1.9} />
             <span>Truyện ngẫu nhiên</span>
           </button>
           <button type="button" onClick={() => go('/wallet?tab=bought')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /></Svg>
+            <ShoppingBag className="h-4 w-4" strokeWidth={1.9} />
             <span>Truyện đã mua</span>
           </button>
           <button type="button" onClick={() => go('/?tab=personal')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></Svg>
+            <Bookmark className="h-4 w-4" strokeWidth={1.9} />
             <span>Truyện theo dõi</span>
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">VÍ</div>
           <button type="button" onClick={() => go('/wallet?tab=topup')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" /></Svg>
+            <PlusCircle className="h-4 w-4" strokeWidth={1.9} />
             <span>Nạp tiền</span>
           </button>
           <button type="button" onClick={() => go('/wallet?tab=voucher')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" /></Svg>
+            <Ticket className="h-4 w-4" strokeWidth={1.9} />
             <span>Nạp voucher</span>
           </button>
           <button type="button" onClick={() => go('/wallet?tab=points')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></Svg>
+            <Star className="h-4 w-4" strokeWidth={1.9} />
             <span>Điểm tích</span>
           </button>
           <button type="button" onClick={() => go('/wallet?tab=history')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /></Svg>
+            <FileText className="h-4 w-4" strokeWidth={1.9} />
             <span>Sao kê</span>
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">CÁ NHÂN</div>
           <button type="button" onClick={() => { onClose(); onOpenAuth(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Svg>
+            <User className="h-4 w-4" strokeWidth={1.9} />
             <span>Trang cá nhân</span>
           </button>
           <button type="button" onClick={() => { onClose(); onOpenWebSettings(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></Svg>
+            <Settings className="h-4 w-4" strokeWidth={1.9} />
             <span>Cài đặt web</span>
           </button>
           {pwaPrompt && !pwaInstalled && (
@@ -1517,18 +1508,18 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
               onClick={() => { onInstallPwa?.(); onClose(); }}
               className="flex w-full items-center gap-2.5 rounded-btn bg-rimuru-50 px-3 py-2 text-rimuru-700 hover:bg-rimuru-100 dark:bg-rimuru-800/60 dark:text-rimuru-200 dark:hover:bg-rimuru-800"
             >
-              <Svg><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></Svg>
+              <Download className="h-4 w-4" strokeWidth={1.9} />
               <span>Cài ứng dụng</span>
             </button>
           )}
           {menuAccess?.isEditor && (
             <button type="button" onClick={() => go('/editor')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 text-rimuru-600 hover:bg-rimuru-100 dark:text-rimuru-300 dark:hover:bg-rimuru-800">
-              <Svg><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></Svg>
+              <PenLine className="h-4 w-4" strokeWidth={1.9} />
               <span>Đăng & Sửa truyện</span>
             </button>
           )}
           <button type="button" onClick={() => go('/admin')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
-            <Svg><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></Svg>
+            <Lock className="h-4 w-4" strokeWidth={1.9} />
             <span>Quản trị</span>
           </button>
         </div>
@@ -1568,11 +1559,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
                 onClick={() => setConfirmLogout(true)}
                 className="flex w-full items-center justify-center gap-2 rounded-btn border border-rose-300 bg-rose-50 py-2 font-bold text-rose-600 hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white"
               >
-                <Svg className="h-4 w-4">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                  <polyline points="16 17 21 12 16 7" />
-                  <line x1="21" y1="12" x2="9" y2="12" />
-                </Svg>
+                <LogOut className="h-4 w-4" strokeWidth={1.9} />
                 <span>Đăng xuất</span>
               </button>
             )}
@@ -1606,6 +1593,9 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
   const [revealId, setRevealId] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [showInputId, setShowInputId] = useState(false);
+  const [tsToken, setTsToken] = useState('');
+  const [tsReset, setTsReset] = useState(0);
+  const turnstileCfg = useTurnstileConfig();
 
   const DB =
     import.meta.env.VITE_FIREBASE_DATABASE_URL ||
@@ -1623,13 +1613,18 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
   }, [open, customer?.id, customer?.name, customer?.mail]);
 
   const handleLogin = async () => {
+    if (turnstileCfg.enabled && !tsToken) {
+      setErr('Vui lòng hoàn thành xác minh chống bot trước khi đăng nhập.');
+      return;
+    }
     setErr('');
     setBusy(true);
     try {
-      await loginWithId(identity, cid);
+      await loginWithId(identity, cid, tsToken);
       onClose();
     } catch (e) {
       setErr(e.message || 'Đăng nhập thất bại');
+      setTsReset((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -1662,6 +1657,10 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
   };
 
   const handleRegister = async () => {
+    if (turnstileCfg.enabled && !tsToken) {
+      setErr('Vui lòng hoàn thành xác minh chống bot trước khi tạo tài khoản.');
+      return;
+    }
     setErr('');
     setBusy(true);
     try {
@@ -1670,6 +1669,7 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
         name: regName,
         id: regId,
         profileAvatar: chosenAvatar,
+        turnstileToken: tsToken,
       });
       setCreatedAccount({ name: created.name, id: created.id });
       setCopiedCard({ name: false, id: false });
@@ -1678,6 +1678,7 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
       setRegCustomAvatar('');
     } catch (e) {
       setErr(e.message || 'Đăng ký thất bại');
+      setTsReset((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -2076,8 +2077,8 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
         ) : (
           <>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-semibold">
-              <button type="button" onClick={() => { setMode('login'); setErr(''); }} className={`rounded-btn py-2 ${mode === 'login' ? 'bg-rimuru-500 text-white' : 'border border-rimuru-200 dark:border-rimuru-800'}`}>Đăng nhập</button>
-              <button type="button" onClick={() => { setMode('register'); setErr(''); }} className={`rounded-btn py-2 ${mode === 'register' ? 'bg-rimuru-500 text-white' : 'border border-rimuru-200 dark:border-rimuru-800'}`}>Đăng ký</button>
+              <button type="button" onClick={() => { setMode('login'); setErr(''); setTsReset((r) => r + 1); }} className={`rounded-btn py-2 ${mode === 'login' ? 'bg-rimuru-500 text-white' : 'border border-rimuru-200 dark:border-rimuru-800'}`}>Đăng nhập</button>
+              <button type="button" onClick={() => { setMode('register'); setErr(''); setTsReset((r) => r + 1); }} className={`rounded-btn py-2 ${mode === 'register' ? 'bg-rimuru-500 text-white' : 'border border-rimuru-200 dark:border-rimuru-800'}`}>Đăng ký</button>
             </div>
             {err && <div className="mt-2.5 rounded-btn bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 dark:bg-red-950/40 dark:text-red-300">{err}</div>}
             {mode === 'login' ? (
@@ -2099,7 +2100,8 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
                     {showInputId ? 'Ẩn' : 'Hiện'}
                   </button>
                 </div>
-                <button type="button" disabled={busy} onClick={handleLogin} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
+                <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />
+                <button type="button" disabled={busy || (turnstileCfg.enabled && !tsToken)} onClick={handleLogin} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
                   {busy ? 'Đang kiểm tra...' : 'Đăng nhập'}
                 </button>
                 <button type="button" disabled={busy} onClick={handleGoogleLogin} className="w-full rounded-btn border border-rimuru-300 bg-rimuru-50 py-2 font-semibold hover:border-rimuru-500 disabled:opacity-50 dark:border-rimuru-700 dark:bg-rimuru-800">
@@ -2171,7 +2173,8 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
                 <p className="text-[10px] leading-snug opacity-70">
                   Ví dụ ID hợp lệ: <b>Meow@1234</b> (tối thiểu 8 ký tự, có chữ hoa, thường, số và ký tự đặc biệt; không dấu cách).
                 </p>
-                <button type="button" disabled={busy} onClick={handleRegister} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
+                <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />
+                <button type="button" disabled={busy || (turnstileCfg.enabled && !tsToken)} onClick={handleRegister} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
                   {busy ? 'Đang tạo...' : 'Tạo tài khoản'}
                 </button>
               </div>
@@ -2246,9 +2249,7 @@ function BackToTopButton({ hasCheckin }) {
           showTop ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
         }`}
       >
-        <Svg className="h-4 w-4">
-          <path d="m18 15-6-6-6 6" />
-        </Svg>
+        <ChevronUp className="h-4 w-4" strokeWidth={2} />
       </button>
       <button
         type="button"
@@ -2259,9 +2260,7 @@ function BackToTopButton({ hasCheckin }) {
           showBottom ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
         }`}
       >
-        <Svg className="h-4 w-4">
-          <path d="m6 9 6 6 6-6" />
-        </Svg>
+        <ChevronDown className="h-4 w-4" strokeWidth={2} />
       </button>
     </div>
   );
@@ -2270,30 +2269,41 @@ function BackToTopButton({ hasCheckin }) {
 function CheckinModal({ open, onClose, onClaimed }) {
   const { customer, refreshWallet } = useAuth();
   const [record, setRecord] = useState({ count: 0, lastDate: '', days: {} });
+  const [serverToday, setServerToday] = useState('');
   const [rewards, setRewards] = useState({ 1: 10, 2: 10, 3: 10, 4: 10, 5: 10, 6: 10, 7: 50 });
+  const [loadingStatus, setLoadingStatus] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
     setMsg('');
+    setLoadingStatus(true);
     workerApi
       .checkinStatus(customer?.id)
       .then((res) => {
+        if (!active) return;
+        if (res?.today) setServerToday(String(res.today));
         if (res?.rewards && typeof res.rewards === 'object') {
           setRewards({ 1: 10, 2: 10, 3: 10, 4: 10, 5: 10, 6: 10, 7: 50, ...res.rewards });
         }
         if (customer?.id) {
           const data = res?.record;
-          const { today: vnToday, weekKey } = getVnCheckinToday();
-          if (data && typeof data.count === 'number') {
-            setRecord({ count: data.count, lastDate: data.lastDate || '', days: data.days || {} });
-          } else if (data && data.week === weekKey) {
-            const legacyCount = Object.keys(data.days || {}).length;
-            setRecord({ count: legacyCount, lastDate: data.lastDate || '', days: data.days || {} });
-          } else if (data && data.lastDate === vnToday) {
-            const fallbackCount = Math.max(1, Object.keys(data.days || {}).length);
-            setRecord({ count: fallbackCount, lastDate: vnToday, days: data.days || {} });
+          const vnToday = String(res?.today || getVnCheckinToday().today);
+          if (data && typeof data === 'object') {
+            const rawNum = Number(data.count);
+            const daysObj = data.days && typeof data.days === 'object' ? data.days : {};
+            const daysLen = Object.keys(daysObj).length;
+            const resolvedCount =
+              Number.isFinite(rawNum) && rawNum > 0
+                ? rawNum
+                : daysLen > 0
+                ? daysLen
+                : data.lastDate === vnToday
+                ? 1
+                : 0;
+            setRecord({ count: resolvedCount, lastDate: String(data.lastDate || ''), days: daysObj });
           } else {
             setRecord({ count: 0, lastDate: '', days: {} });
           }
@@ -2301,10 +2311,19 @@ function CheckinModal({ open, onClose, onClaimed }) {
           setRecord({ count: 0, lastDate: '', days: {} });
         }
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (!active) return;
+        setMsg(e?.message || 'Không tải được trạng thái điểm danh, bà thử mở lại nha 💗');
+      })
+      .finally(() => {
+        if (active) setLoadingStatus(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [open, customer?.id]);
 
-  const { today } = getVnCheckinToday();
+  const today = serverToday || getVnCheckinToday().today;
   const alreadyChecked = record.lastDate === today;
   const rawCount = Number(record.count || 0);
   const displayCount = alreadyChecked
@@ -2347,14 +2366,14 @@ function CheckinModal({ open, onClose, onClaimed }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-rimuru-900/50 p-3.5 backdrop-blur-sm"
+      className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-rimuru-900/50 p-3.5 backdrop-blur-sm"
       onClick={onClose}
     >
       <section
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[calc(100dvh-28px)] w-full max-w-[350px] overflow-y-auto rounded-[24px] border-2 border-rimuru-300 bg-gradient-to-br from-white via-rimuru-50 to-rimuru-100 p-4 text-rimuru-800 shadow-xl dark:border-rimuru-700 dark:from-rimuru-900 dark:via-rimuru-900 dark:to-rimuru-800 dark:text-rimuru-100"
+        className="animate-rm-modal relative max-h-[calc(100dvh-28px)] w-full max-w-[350px] overflow-y-auto rounded-[24px] border-2 border-rimuru-300 bg-gradient-to-br from-white via-rimuru-50 to-rimuru-100 p-4 text-rimuru-800 shadow-xl dark:border-rimuru-700 dark:from-rimuru-900 dark:via-rimuru-900 dark:to-rimuru-800 dark:text-rimuru-100"
       >
         <div className="mb-0.5 text-center text-xs text-rimuru-400">✦ ♡ ✦</div>
         <button
@@ -2429,11 +2448,17 @@ function CheckinModal({ open, onClose, onClaimed }) {
 
         <button
           type="button"
-          disabled={busy || alreadyChecked}
+          disabled={loadingStatus || busy || alreadyChecked}
           onClick={handleCheckin}
           className="mt-3 w-full rounded-full border-2 border-white bg-gradient-to-r from-rimuru-500 to-rimuru-400 py-2.5 text-xs font-extrabold text-white shadow-md hover:brightness-105 disabled:opacity-60"
         >
-          {alreadyChecked ? '💗 Hôm nay đã nhận quà' : busy ? 'Đang lưu điểm danh…' : '🐾 Nhận quà hôm nay'}
+          {loadingStatus
+            ? 'Đang kiểm tra điểm danh…'
+            : alreadyChecked
+            ? '💗 Hôm nay đã nhận quà'
+            : busy
+            ? 'Đang lưu điểm danh…'
+            : '🐾 Nhận quà hôm nay'}
         </button>
 
         <p className="mt-2 text-center text-[10px] opacity-70">
@@ -3013,7 +3038,8 @@ function AppShell() {
       .checkinStatus(customer.id)
       .then((res) => {
         const data = res?.record;
-        const done = Boolean(data && data.lastDate === today);
+        const vnToday = String(res?.today || today);
+        const done = Boolean(data && data.lastDate === vnToday);
         setClaimedToday(done);
       })
       .catch(() => {});
@@ -3125,13 +3151,50 @@ function AgeGateModal({ logo = '' }) {
       return false;
     }
   });
+  const [hasGate, setHasGate] = useState(() => Boolean(getHumanGateToken()));
+  const [tsToken, setTsToken] = useState('');
+  const [tsReset, setTsReset] = useState(0);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateErr, setGateErr] = useState('');
   const [declined, setDeclined] = useState(false);
+  const turnstileCfg = useTurnstileConfig();
 
-  if (verified) return null;
+  const needsBotCheck = turnstileCfg.enabled && !hasGate;
+  if (verified && !needsBotCheck) return null;
+
+  const confirmEntry = async () => {
+    setGateErr('');
+    if (needsBotCheck) {
+      if (!tsToken) {
+        setGateErr('Vui lòng đợi xác minh chống bot hoàn tất.');
+        return;
+      }
+      setGateBusy(true);
+      try {
+        const res = await workerApi.verifyGate(tsToken);
+        if (res?.gateToken) {
+          setHumanGateToken(res.gateToken);
+          setHasGate(true);
+        }
+      } catch (e) {
+        setGateErr(e?.message || 'Xác minh chống bot thất bại, thử lại nhé.');
+        setTsReset((r) => r + 1);
+        setGateBusy(false);
+        return;
+      }
+      setGateBusy(false);
+    }
+    try {
+      sessionStorage.setItem('meow_age_verified_v2', '1');
+    } catch {}
+    setVerified(true);
+  };
+
+  const botOnlyMode = verified && needsBotCheck;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-3 backdrop-blur-md">
-      <div className="w-full max-w-md space-y-3.5 rounded-card border border-rimuru-200 bg-white p-5 text-center text-xs dark:border-rimuru-700 dark:bg-rimuru-900">
+    <div className="animate-rm-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-3 backdrop-blur-md">
+      <div className="animate-rm-modal w-full max-w-md space-y-3.5 rounded-card border border-rimuru-200 bg-white p-5 text-center text-xs dark:border-rimuru-700 dark:bg-rimuru-900">
         <div className="relative mx-auto w-20">
           <div className="h-20 w-20 overflow-hidden rounded-btn border-2 border-rimuru-300 bg-rimuru-50 dark:border-rimuru-600 dark:bg-rimuru-800">
             <img
@@ -3141,12 +3204,12 @@ function AgeGateModal({ logo = '' }) {
             />
           </div>
           <span className="absolute -right-2 -top-1.5 rounded-tag border border-white bg-rimuru-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
-            18+
+            {botOnlyMode ? '🛡️' : '18+'}
           </span>
         </div>
 
         <h2 className="text-base font-extrabold tracking-wide text-rimuru-600 dark:text-rimuru-300">
-          CẢNH BÁO NỘI DUNG
+          {botOnlyMode ? 'XÁC MINH TRUY CẬP AN TOÀN' : 'CẢNH BÁO NỘI DUNG'}
         </h2>
 
         {declined ? (
@@ -3173,28 +3236,34 @@ function AgeGateModal({ logo = '' }) {
         ) : (
           <>
             <p className="leading-relaxed opacity-85">
-              Website có chứa nội dung dành cho người trưởng thành. Vui lòng xác nhận bạn đã đủ 18 tuổi trước khi tiếp tục.
+              {botOnlyMode
+                ? 'Hoàn tất xác minh nhanh bên dưới để bảo vệ web khỏi bot spam nhé.'
+                : 'Website có chứa nội dung dành cho người trưởng thành. Vui lòng xác nhận bạn đã đủ 18 tuổi trước khi tiếp tục.'}
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <TurnstileBox onToken={setTsToken} resetKey={tsReset} />
+            {gateErr && (
+              <div className="rounded-btn bg-rose-50 px-3 py-1.5 font-semibold text-rose-600 dark:bg-rose-950/50 dark:text-rose-300">
+                {gateErr}
+              </div>
+            )}
+            <div className={`grid grid-cols-1 gap-2 ${botOnlyMode ? '' : 'sm:grid-cols-2'}`}>
               <button
                 type="button"
-                onClick={() => {
-                  try {
-                    sessionStorage.setItem('meow_age_verified_v2', '1');
-                  } catch {}
-                  setVerified(true);
-                }}
-                className="rounded-btn bg-rimuru-500 px-4 py-2.5 font-bold text-white hover:bg-rimuru-600"
+                disabled={gateBusy || (needsBotCheck && !tsToken)}
+                onClick={confirmEntry}
+                className="rounded-btn bg-rimuru-500 px-4 py-2.5 font-bold text-white hover:bg-rimuru-600 disabled:opacity-55"
               >
-                Tôi đã đủ 18 tuổi
+                {gateBusy ? 'Đang xác minh...' : botOnlyMode ? 'Tiếp tục vào web' : 'Tôi đã đủ 18 tuổi'}
               </button>
-              <button
-                type="button"
-                onClick={() => setDeclined(true)}
-                className="rounded-btn border border-rimuru-200 bg-rimuru-50 px-4 py-2.5 font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/60"
-              >
-                Chưa đủ 18 tuổi
-              </button>
+              {!botOnlyMode && (
+                <button
+                  type="button"
+                  onClick={() => setDeclined(true)}
+                  className="rounded-btn border border-rimuru-200 bg-rimuru-50 px-4 py-2.5 font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/60"
+                >
+                  Chưa đủ 18 tuổi
+                </button>
+              )}
             </div>
             <p className="text-[11px] opacity-65">
               Nội dung được biên tập độc quyền. Vui lòng không đăng lại nơi khác.
@@ -3228,11 +3297,11 @@ function R2QuotaConfirmModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-3 backdrop-blur-[1px]"
+      className="animate-rm-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-3 backdrop-blur-[1px]"
       onClick={() => finish(false)}
     >
       <div
-        className="w-full max-w-md space-y-3 rounded-card border border-amber-300 bg-white p-4 text-xs shadow-xl dark:border-amber-700 dark:bg-rimuru-900"
+        className="animate-rm-modal w-full max-w-md space-y-3 rounded-card border border-amber-300 bg-white p-4 text-xs shadow-xl dark:border-amber-700 dark:bg-rimuru-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="text-sm font-bold text-amber-600 dark:text-amber-400">

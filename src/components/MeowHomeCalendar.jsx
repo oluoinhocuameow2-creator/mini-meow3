@@ -353,11 +353,11 @@ export default function MeowHomeCalendar({ readingHistory = null }) {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
+            className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[1px]"
             onClick={() => setSelectedDay(null)}
           >
             <div
-              className="w-full max-w-sm space-y-2.5 rounded-card border border-rimuru-200 bg-white p-4 text-center text-xs dark:border-rimuru-700 dark:bg-rimuru-900"
+              className="animate-rm-modal w-full max-w-sm space-y-2.5 rounded-card border border-rimuru-200 bg-white p-4 text-center text-xs dark:border-rimuru-700 dark:bg-rimuru-900"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="text-2xl">🌸📅</div>

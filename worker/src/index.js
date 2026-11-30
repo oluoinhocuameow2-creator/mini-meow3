@@ -17,6 +17,12 @@ import {
   syncCustomerPointIndex,
 } from './lib/points.js';
 import { pushUserNotification } from './lib/notifications.js';
+import {
+  checkRateLimit,
+  getClientIpHash,
+  isTurnstileConfigured,
+  verifyTurnstileToken,
+} from './lib/security.js';
 
 function getAllowedOrigins(env) {
   return String(env.ALLOWED_ORIGINS || '')
@@ -25,17 +31,30 @@ function getAllowedOrigins(env) {
     .filter(Boolean);
 }
 
+function isOriginAllowed(origin, allowed) {
+  if (!origin) return false;
+  if (allowed.includes(origin)) return true;
+  // Allow Cloudflare Pages preview subdomains for this project.
+  try {
+    const u = new URL(origin);
+    if (u.protocol === 'https:' && u.hostname.endsWith('.oluoinhocuameow.pages.dev')) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 function getCorsHeaders(request, env) {
   const allowed = getAllowedOrigins(env);
   const origin = request?.headers?.get('Origin') || '';
   let allowOrigin = '*';
   if (allowed.length > 0) {
-    allowOrigin = allowed.includes(origin) ? origin : allowed[0];
+    allowOrigin = isOriginAllowed(origin, allowed) ? origin : allowed[0];
   }
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Meow-Gate',
     Vary: 'Origin',
   };
 }
@@ -43,7 +62,7 @@ function getCorsHeaders(request, env) {
 let currentCorsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Meow-Gate',
 };
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -435,6 +454,28 @@ function emailKey(raw) {
   return encodeURIComponent(normalizeEmail(raw)).replace(/\./g, '%2E');
 }
 
+async function requireHumanProof(request, env, turnstileToken = '') {
+  if (!isTurnstileConfigured(env)) return { ok: true };
+  if (turnstileToken) {
+    return verifyTurnstileToken(turnstileToken, request, env);
+  }
+  const gateToken = (request.headers.get('X-Meow-Gate') || '').trim();
+  if (gateToken) {
+    const payload = await verifyToken(gateToken, env);
+    if (payload && payload.role === 'human_gate') {
+      const currentIpHash = await getClientIpHash(request);
+      if (!payload.ipHash || payload.ipHash === currentIpHash) {
+        return { ok: true };
+      }
+    }
+  }
+  return { ok: false, error: 'Phiên xác minh chống bot đã hết hạn, vui lòng tải lại hoặc xác nhận lại.' };
+}
+
+function rateLimitResponse(retryAfter = 60, message = 'Bạn thao tác hơi nhanh, vui lòng đợi một lát rồi thử lại.') {
+  return json({ error: message, retryAfter }, 429, { 'Retry-After': String(retryAfter) });
+}
+
 function getVnDateParts() {
   const now = new Date(Date.now() + 7 * 3600 * 1000);
   const y = now.getUTCFullYear();
@@ -464,9 +505,38 @@ export default {
         return json({ ok: true, time: Date.now() });
       }
 
+      if (path === '/api/security/config' && request.method === 'GET') {
+        const enabled = isTurnstileConfigured(env);
+        return json({
+          ok: true,
+          turnstileEnabled: enabled,
+          siteKey: enabled ? String(env.TURNSTILE_SITE_KEY || '').trim() : '',
+        });
+      }
+
+      if (path === '/api/security/verify-gate' && request.method === 'POST') {
+        const rl = await checkRateLimit(request, env, 'security_gate', 15, 60);
+        if (!rl.allowed) return rateLimitResponse(rl.retryAfter);
+        const body = await readBody(request);
+        const check = await verifyTurnstileToken(body.turnstileToken, request, env);
+        if (!check.ok) return json({ error: check.error }, 403);
+        const ipHash = await getClientIpHash(request);
+        const gateToken = await signToken(
+          { role: 'human_gate', ipHash, exp: Date.now() + 12 * 3600 * 1000 },
+          env
+        );
+        return json({ ok: true, gateToken });
+      }
+
       if (path === '/api/admin/login' && request.method === 'POST') {
-        const { password } = await request.json().catch(() => ({}));
-        const ok = await verifyAdminPassword(password, env);
+        const rl = await checkRateLimit(request, env, 'admin_login', 6, 60);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Thử sai quá nhiều lần, vui lòng đợi 1 phút rồi thử lại.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env);
+        if (!tsCheck.ok) return json({ error: tsCheck.error }, 403);
+        const ok = await verifyAdminPassword(body.password, env);
         if (!ok) {
           return json({ error: 'Sai mật khẩu quản trị' }, 401);
         }
@@ -489,7 +559,14 @@ export default {
       }
 
       if (path === '/api/auth/login' && request.method === 'POST') {
-        const { identity, customerId } = await request.json().catch(() => ({}));
+        const rl = await checkRateLimit(request, env, 'auth_login', 10, 60);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Đăng nhập quá nhanh, vui lòng đợi một lát rồi thử lại.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env);
+        if (!tsCheck.ok) return json({ error: tsCheck.error }, 403);
+        const { identity, customerId } = body;
         let cid = String(customerId || '').trim();
         const iden = String(identity || '').trim().toLowerCase();
 
@@ -498,18 +575,19 @@ export default {
           if (idxData?.id) cid = String(idxData.id);
         }
         if (!cid) return json({ error: 'Vui lòng nhập ID khách.' }, 400);
+        if (!iden) {
+          return json({ error: 'Vui lòng nhập Tên hiển thị hoặc Gmail đã đăng ký để xác minh.' }, 400);
+        }
 
         const data = await fbGet(env, `/customers/${encodeURIComponent(cid)}`);
         if (!data) return json({ error: 'Không tìm thấy ID khách này.' }, 404);
 
-        if (iden) {
-          const name = String(data.name || data.displayName || '').trim().toLowerCase();
-          const rawMail = String(data.mail || data.email || '').trim().toLowerCase();
-          const normIden = iden.includes('@') ? normalizeEmail(iden) : iden;
-          const normMail = rawMail ? normalizeEmail(rawMail) : '';
-          if (iden !== name && iden !== rawMail && (!normMail || normIden !== normMail)) {
-            return json({ error: 'Tên hoặc Gmail không khớp với ID khách.' }, 401);
-          }
+        const name = String(data.name || data.displayName || '').trim().toLowerCase();
+        const rawMail = String(data.mail || data.email || '').trim().toLowerCase();
+        const normIden = iden.includes('@') ? normalizeEmail(iden) : iden;
+        const normMail = rawMail ? normalizeEmail(rawMail) : '';
+        if (iden !== name && iden !== rawMail && (!normMail || normIden !== normMail)) {
+          return json({ error: 'Tên hoặc Gmail không khớp với ID khách.' }, 401);
         }
 
         const realId = String(data.id || cid);
@@ -533,7 +611,14 @@ export default {
       }
 
       if (path === '/api/auth/register' && request.method === 'POST') {
-        const { name, id, mail, profileAvatar } = await request.json().catch(() => ({}));
+        const rl = await checkRateLimit(request, env, 'auth_register', 4, 600);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn tạo tài khoản quá nhiều lần, vui lòng đợi ít phút rồi thử lại.');
+        }
+        const body = await request.json().catch(() => ({}));
+        const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env);
+        if (!tsCheck.ok) return json({ error: tsCheck.error }, 403);
+        const { name, id, mail, profileAvatar } = body;
         const cid = String(id || '').trim();
         const cname = String(name || '').trim().slice(0, 45);
         const cleanMail = String(mail || '').trim().toLowerCase();
@@ -1098,27 +1183,37 @@ export default {
         if (authRes.error) return json({ error: authRes.error }, authRes.status);
         const cid = authRes.cid;
 
-        const { today, weekKey } = getVnDateParts();
-        const safeCid = encodeURIComponent(cid);
+        const { today } = getVnDateParts();
+        const safeCid = encodeURIComponent(cid).replace(/\./g, '%2E');
+        const legacyCid = encodeURIComponent(cid);
         const rewardsRaw = await fbGet(env, '/miniMeowAdminConfig/checkinRewards').catch(() => null);
+
+        // Migrate legacy key containing '.' if needed so check-in history is preserved.
+        if (safeCid !== legacyCid) {
+          const curNode = await fbGet(env, `/meowDailyCheckin/${safeCid}`).catch(() => null);
+          if (!curNode) {
+            const oldNode = await fbGet(env, `/meowDailyCheckin/${legacyCid}`).catch(() => null);
+            if (oldNode && typeof oldNode === 'object') {
+              await fbPut(env, `/meowDailyCheckin/${safeCid}`, oldNode).catch(() => {});
+            }
+          }
+        }
 
         let nextStep = 1;
         const atomicCheckin = await fbUpdateAtomic(env, `/meowDailyCheckin/${safeCid}`, (existing) => {
           if (existing?.lastDate === today) {
             return { __abort: true, error: 'Hôm nay bạn đã điểm danh rồi!' };
           }
-          const prevCount =
-            typeof existing?.count === 'number'
-              ? existing.count
-              : existing?.week === weekKey
-              ? Object.keys(existing.days || {}).length
-              : 0;
+          const rawCount = Number(existing?.count);
+          const legacyDaysCount =
+            existing?.days && typeof existing.days === 'object' ? Object.keys(existing.days).length : 0;
+          const prevCount = Number.isFinite(rawCount) && rawCount > 0 ? rawCount : legacyDaysCount;
           const resetCycle = prevCount >= 7;
           nextStep = resetCycle ? 1 : prevCount + 1;
           const baseDays = resetCycle
             ? {}
-            : typeof existing?.count === 'number'
-            ? existing?.days || {}
+            : existing?.days && typeof existing.days === 'object'
+            ? existing.days
             : {};
           const prevTotal = Number(existing?.totalCheckins ?? prevCount) || 0;
           return {
@@ -1160,6 +1255,12 @@ export default {
         const authRes = await resolveCustomerId(request, env, body.customerId);
         if (authRes.error) return json({ error: authRes.error }, authRes.status);
         const cid = authRes.cid;
+        const rl = await checkRateLimit(request, env, 'wallet_topup', 5, 300, cid);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn vừa gửi yêu cầu nạp tiền, vui lòng đợi vài phút rồi thử lại.');
+        }
+        const human = await requireHumanProof(request, env, body.turnstileToken);
+        if (!human.ok) return json({ error: human.error }, 403);
         const { customerName, amount, billImage } = body;
         const val = Number(amount);
         if (!Number.isFinite(val) || val <= 0) return json({ error: 'Số tiền không hợp lệ.' }, 400);
@@ -1278,6 +1379,11 @@ export default {
         const sid = String(storyId || '').trim();
         const chId = String(chapterId || '').trim();
         if (!sid || !chId) return json({ error: 'Thiếu storyId hoặc chapterId' }, 400);
+
+        const viewRl = await checkRateLimit(request, env, 'story_view', 1, 60, `${sid}:${chId}`);
+        if (!viewRl.allowed) {
+          return json({ ok: true, deduped: true });
+        }
 
         const safeSid = encodeURIComponent(sid);
         const safeChId = encodeURIComponent(chId);
@@ -1511,6 +1617,12 @@ export default {
         const authRes = await resolveCustomerId(request, env, body.customerId);
         if (authRes.error) return json({ error: authRes.error }, authRes.status);
         const cid = authRes.cid;
+        const rl = await checkRateLimit(request, env, 'wallet_redeem', 6, 60, cid);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn thử nhập mã quá nhanh, vui lòng đợi 1 phút.');
+        }
+        const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env);
+        if (!tsCheck.ok) return json({ error: tsCheck.error }, 403);
         const vCode = String(body.code || '').trim().toUpperCase();
         if (!cid || !vCode) return json({ error: 'Thiếu ID khách hoặc mã voucher' }, 400);
 
@@ -2729,11 +2841,19 @@ export default {
 
       if (path === '/api/story/comment' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
+        const authRes = await resolveCustomerId(request, env, body.customerId);
+        if (authRes.error) return json({ error: authRes.error }, authRes.status);
+        const cid = authRes.cid;
+        const rl = await checkRateLimit(request, env, 'comment_post', 10, 60, cid);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn bình luận hơi nhanh, chờ một chút rồi gửi tiếp nhé.');
+        }
+        const human = await requireHumanProof(request, env, body.turnstileToken);
+        if (!human.ok) return json({ error: human.error }, 403);
         const sid = String(body.storyId || '').trim();
         const text = String(body.text || '').trim();
         if (!sid || !text) return json({ error: 'Thiếu nội dung bình luận.' }, 400);
-        const cid = (await resolveCidValue(request, env, body.customerId)) || '';
-        const cust = cid ? await fbGet(env, `/customers/${encodeURIComponent(cid)}`).catch(() => null) : null;
+        const cust = await fbGet(env, `/customers/${encodeURIComponent(cid)}`).catch(() => null);
         const res = await fbPost(env, `/meowStoryComments/${encodeURIComponent(sid)}`, {
           customerId: cid,
           name: String(cust?.displayName || cust?.name || body.author || 'Độc giả').slice(0, 80),
@@ -2747,12 +2867,20 @@ export default {
 
       if (path === '/api/story/reply' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
+        const authRes = await resolveCustomerId(request, env, body.customerId);
+        if (authRes.error) return json({ error: authRes.error }, authRes.status);
+        const cid = authRes.cid;
+        const rl = await checkRateLimit(request, env, 'comment_post', 10, 60, cid);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn trả lời hơi nhanh, chờ một chút rồi gửi tiếp nhé.');
+        }
+        const human = await requireHumanProof(request, env, body.turnstileToken);
+        if (!human.ok) return json({ error: human.error }, 403);
         const sid = String(body.storyId || '').trim();
         const commentId = String(body.commentId || '').trim();
         const text = String(body.text || '').trim();
         if (!sid || !commentId || !text) return json({ error: 'Thiếu nội dung trả lời.' }, 400);
-        const cid = (await resolveCidValue(request, env, body.customerId)) || '';
-        const cust = cid ? await fbGet(env, `/customers/${encodeURIComponent(cid)}`).catch(() => null) : null;
+        const cust = await fbGet(env, `/customers/${encodeURIComponent(cid)}`).catch(() => null);
         const replyAuthorName = String(cust?.displayName || cust?.name || body.author || 'Độc giả').slice(0, 80);
         const [res, parentCmt] = await Promise.all([
           fbPost(
@@ -2946,6 +3074,12 @@ export default {
         const authRes = await resolveCustomerId(request, env, body.customerId);
         if (authRes.error) return json({ error: authRes.error }, authRes.status);
         const cid = authRes.cid;
+        const rl = await checkRateLimit(request, env, 'comment_post', 10, 60, cid);
+        if (!rl.allowed) {
+          return rateLimitResponse(rl.retryAfter, 'Bạn bình luận hơi nhanh, chờ một chút rồi gửi tiếp nhé.');
+        }
+        const human = await requireHumanProof(request, env, body.turnstileToken);
+        if (!human.ok) return json({ error: human.error }, 403);
         const sid = String(body.storyId || '').trim();
         const chId = String(body.chapterId || '').trim();
         const paraKey = String(body.paraKey ?? 'chapter').trim();
@@ -3028,12 +3162,17 @@ export default {
       }
 
       if (path === '/api/story/reaction' && request.method === 'POST') {
+        const rl = await checkRateLimit(request, env, 'story_reaction', 20, 60);
+        if (!rl.allowed) return rateLimitResponse(rl.retryAfter);
         const body = await request.json().catch(() => ({}));
+        const human = await requireHumanProof(request, env, body.turnstileToken);
+        if (!human.ok) return json({ error: human.error }, 403);
         const sid = String(body.storyId || '').trim();
-        const emoji = String(body.emoji || '').trim();
+        const emoji = String(body.emoji || '').trim().slice(0, 16);
         if (!sid || !emoji) return json({ error: 'Thiếu cảm xúc.' }, 400);
         const cid = await resolveCidValue(request, env, body.userKey);
-        const userKey = cid || String(body.userKey || `guest_${Date.now()}`);
+        const ipHash = cid ? '' : await getClientIpHash(request);
+        const userKey = cid || `guest_${ipHash}`;
         await fbPut(
           env,
           `/meowStoryReactions/${encodeURIComponent(sid)}/${encodeURIComponent(userKey)}`,
@@ -3329,11 +3468,35 @@ export default {
 
       if (path === '/api/checkin/status' && request.method === 'GET') {
         const cid = await resolveCidValue(request, env, url.searchParams.get('customerId'));
-        const [rewards, record] = await Promise.all([
+        const safeCid = cid ? encodeURIComponent(cid).replace(/\./g, '%2E') : '';
+        const legacyCid = cid ? encodeURIComponent(cid) : '';
+        const { today } = getVnDateParts();
+        const [rewards, rawRecord] = await Promise.all([
           fbGet(env, '/miniMeowAdminConfig/checkinRewards').catch(() => null),
-          cid ? fbGet(env, `/meowDailyCheckin/${encodeURIComponent(cid)}`).catch(() => null) : Promise.resolve(null),
+          safeCid
+            ? fbGet(env, `/meowDailyCheckin/${safeCid}`)
+                .then(async (val) => {
+                  if (val || safeCid === legacyCid) return val;
+                  return fbGet(env, `/meowDailyCheckin/${legacyCid}`).catch(() => null);
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
-        return json({ ok: true, rewards: rewards || null, record: record || null });
+        let record = rawRecord || null;
+        if (record && typeof record === 'object') {
+          const rawCount = Number(record.count);
+          const legacyDaysCount =
+            record.days && typeof record.days === 'object' ? Object.keys(record.days).length : 0;
+          const normalizedCount =
+            Number.isFinite(rawCount) && rawCount > 0 ? rawCount : legacyDaysCount;
+          record = {
+            ...record,
+            count: normalizedCount,
+            lastDate: String(record.lastDate || ''),
+            days: record.days && typeof record.days === 'object' ? record.days : {},
+          };
+        }
+        return json({ ok: true, today, rewards: rewards || null, record });
       }
 
       if (path === '/api/web-settings' && request.method === 'GET') {
@@ -3345,6 +3508,8 @@ export default {
       }
 
       if (path === '/api/media/upload' && request.method === 'POST') {
+        const rl = await checkRateLimit(request, env, 'media_upload', 12, 60);
+        if (!rl.allowed) return rateLimitResponse(rl.retryAfter, 'Bạn tải ảnh quá nhanh, vui lòng đợi một lát.');
         const body = await readBody(request);
         const dataUrl = String(body.dataUrl || '').trim();
         if (!dataUrl.startsWith('data:image/webp;base64,')) {

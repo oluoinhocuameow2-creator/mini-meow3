@@ -1,5 +1,6 @@
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 export const CUSTOMER_TOKEN_KEY = 'meow_customer_token_v2';
+export const HUMAN_GATE_KEY = 'meow_human_gate_v1';
 
 function getCustomerToken() {
   try {
@@ -9,10 +10,27 @@ function getCustomerToken() {
   }
 }
 
+export function getHumanGateToken() {
+  try {
+    return sessionStorage.getItem(HUMAN_GATE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setHumanGateToken(token) {
+  try {
+    if (token) sessionStorage.setItem(HUMAN_GATE_KEY, token);
+    else sessionStorage.removeItem(HUMAN_GATE_KEY);
+  } catch {}
+}
+
 async function requestJson(method, path, body, token) {
   const headers = {};
   const authToken = token || (!path.startsWith('/admin/') ? getCustomerToken() : '');
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const gateToken = getHumanGateToken();
+  if (gateToken) headers['X-Meow-Gate'] = gateToken;
   const init = { method, headers };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -35,10 +53,14 @@ const getWorkerJson = (path, token) => requestJson('GET', path, undefined, token
 const deleteWorkerJson = (path, body, token) => requestJson('DELETE', path, body, token);
 
 export const workerApi = {
-  authLogin: (identity, customerId) => postJson('/auth/login', { identity, customerId }),
+  securityConfig: () => getWorkerJson('/security/config'),
+  verifyGate: (turnstileToken) => postJson('/security/verify-gate', { turnstileToken }),
+  authLogin: (identity, customerId, turnstileToken = '') =>
+    postJson('/auth/login', { identity, customerId, turnstileToken }),
   authRegister: (payload) => postJson('/auth/register', payload),
   authGoogle: (payload) => postJson('/auth/google', payload),
-  adminLogin: (password) => postJson('/admin/login', { password }),
+  adminLogin: (password, turnstileToken = '') =>
+    postJson('/admin/login', { password, turnstileToken }),
   adminChangePassword: (token, currentPassword, newPassword) =>
     postJson('/admin/change-password', { currentPassword, newPassword }, token),
   createQuickVoucher: (amount, token, slots = 1, quantity = 1) =>
@@ -65,8 +87,8 @@ export const workerApi = {
   saveBgm: (url, token) => postJson('/admin/bgm', { url }, token),
   updateProfile: (payload) => postJson('/customer/update-profile', payload),
   changeIdentity: (payload) => postJson('/customer/change-identity', payload),
-  redeemVoucher: (customerId, code) =>
-    postJson('/wallet/redeem', { customerId, code }),
+  redeemVoucher: (customerId, code, turnstileToken = '') =>
+    postJson('/wallet/redeem', { customerId, code, turnstileToken }),
   donateToEditor: (payload) => postJson('/wallet/donate', payload),
   checkin: (customerId) => postJson('/checkin', { customerId }),
   saveWebSettings: (customerId, settings) =>

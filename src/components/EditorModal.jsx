@@ -56,11 +56,11 @@ export default function EditorModal({ editor, stories = [], onClose, onFilterSto
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 backdrop-blur-[1px] sm:p-4"
+      className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 backdrop-blur-[1px] sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs dark:border-rimuru-700 dark:bg-rimuru-900"
+        className="animate-rm-modal flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs dark:border-rimuru-700 dark:bg-rimuru-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-rimuru-200 px-4 py-3 dark:border-rimuru-800">

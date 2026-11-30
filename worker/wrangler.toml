@@ -4,9 +4,13 @@ compatibility_date = "2026-01-01"
 
 [vars]
 FIREBASE_RTDB_URL = "https://olncm-fa88c-default-rtdb.asia-southeast1.firebasedatabase.app"
+ALLOWED_ORIGINS = "https://oluoinhocuameow.pages.dev,http://localhost:5173,http://127.0.0.1:5173"
 # Thiết lập secret bằng lệnh:
 # npx wrangler secret put ADMIN_PASSWORD
 # npx wrangler secret put FIREBASE_DB_SECRET
+# npx wrangler secret put AUTH_SECRET
+# npx wrangler secret put TURNSTILE_SITE_KEY
+# npx wrangler secret put TURNSTILE_SECRET_KEY
 
 [[r2_buckets]]
 binding = "R2_MEDIA"

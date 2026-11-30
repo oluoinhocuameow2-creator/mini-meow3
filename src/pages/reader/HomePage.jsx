@@ -743,9 +743,9 @@ export default function HomePage({ onOpenGame }) {
         )}
       </section>
 
-      <section className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="min-w-0 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3 text-xs sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
-          <div className="mb-3 flex items-center justify-between gap-2">
+      <section className="grid items-stretch gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white p-3 text-xs sm:p-4 lg:h-[448px] dark:border-rimuru-800 dark:bg-rimuru-900">
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
             <h3 className="truncate text-sm font-bold text-rimuru-600 dark:text-rimuru-400">Chương mới cập nhật</h3>
             <button
               type="button"
@@ -758,11 +758,11 @@ export default function HomePage({ onOpenGame }) {
               Tải lại
             </button>
           </div>
-          <div className="space-y-2">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
             {recentChapters.length === 0 ? (
               <div className="opacity-70">Chưa có chương cập nhật gần đây.</div>
             ) : (
-              recentChapters.slice(0, 5).map((ch) => (
+              recentChapters.slice(0, 8).map((ch) => (
                 <Link
                   key={`${ch.storyId}_${ch.chapterId}`}
                   to={`/read/${ch.storyId}/${ch.chapterId}`}
@@ -784,8 +784,8 @@ export default function HomePage({ onOpenGame }) {
           </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3 text-xs sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white p-3 text-xs sm:p-4 lg:h-[448px] dark:border-rimuru-800 dark:bg-rimuru-900">
+          <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
             <h3 className="truncate text-sm font-bold text-rimuru-600 dark:text-rimuru-400">Bình luận gần đây</h3>
             <button
               type="button"
@@ -798,7 +798,7 @@ export default function HomePage({ onOpenGame }) {
               Làm mới
             </button>
           </div>
-          <div className="mb-2.5 flex flex-wrap gap-1.5">
+          <div className="mb-2.5 flex shrink-0 flex-wrap gap-1.5">
             <select
               value={cmtStoryFilter}
               onChange={(e) => setCmtStoryFilter(e.target.value)}
@@ -824,7 +824,7 @@ export default function HomePage({ onOpenGame }) {
               <option value="paragraph">Đoạn</option>
             </select>
           </div>
-          <div className="max-h-[344px] space-y-2 overflow-y-auto pb-1.5">
+          <div className="max-h-[344px] min-h-0 flex-1 space-y-2 overflow-y-auto pb-1.5 pr-0.5 lg:max-h-none">
             {(() => {
               const typeLabels = { story: 'Truyện', chapter: 'Chương', paragraph: 'Đoạn' };
               const filteredComments = recentComments

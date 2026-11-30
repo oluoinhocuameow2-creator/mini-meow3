@@ -97,8 +97,8 @@ export function AuthProvider({ children }) {
     };
   }, [customer?.id]);
 
-  const loginWithId = async (identity, customerId) => {
-    const res = await workerApi.authLogin(identity, customerId);
+  const loginWithId = async (identity, customerId, turnstileToken = '') => {
+    const res = await workerApi.authLogin(identity, customerId, turnstileToken);
     saveLocalCustomer(res.customer, res.token);
     await refreshWallet(res.customer.id);
     return res.customer;
@@ -119,8 +119,8 @@ export function AuthProvider({ children }) {
     return res.customer;
   };
 
-  const registerCustomer = async ({ name, id, mail = '', profileAvatar = '' }) => {
-    const res = await workerApi.authRegister({ name, id, mail, profileAvatar });
+  const registerCustomer = async ({ name, id, mail = '', profileAvatar = '', turnstileToken = '' }) => {
+    const res = await workerApi.authRegister({ name, id, mail, profileAvatar, turnstileToken });
     saveLocalCustomer(res.customer, res.token);
     setBalance(0);
     return res.customer;

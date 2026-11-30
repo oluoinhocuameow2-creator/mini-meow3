@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { FileText, PlusCircle, ShoppingBag, Star, Tag, Ticket } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/api';
 import { clearStoryCache, fetchCustomerAccess, fetchHomeData, fetchWalletExtra } from '../../services/storyService';
 import { compressImageToWebp, uploadWebpToStorage } from '../../utils/imageWebp';
+import TurnstileBox, { useTurnstileConfig } from '../../components/TurnstileBox';
 
 const DB =
   import.meta.env.VITE_FIREBASE_DATABASE_URL ||
@@ -46,12 +48,12 @@ function getTxCategory(tx) {
   return 'other';
 }
 const WALLET_TAB_ITEMS = [
-  { id: 'topup', label: 'Nạp tiền' },
-  { id: 'voucher', label: 'Mã voucher' },
-  { id: 'points', label: 'Điểm tích' },
-  { id: 'prices', label: 'Bảng giá' },
-  { id: 'history', label: 'Sao kê' },
-  { id: 'bought', label: 'Truyện đã mua' },
+  { id: 'topup', label: 'Nạp tiền', icon: PlusCircle },
+  { id: 'voucher', label: 'Mã voucher', icon: Ticket },
+  { id: 'points', label: 'Điểm tích', icon: Star },
+  { id: 'prices', label: 'Bảng giá', icon: Tag },
+  { id: 'history', label: 'Sao kê', icon: FileText },
+  { id: 'bought', label: 'Truyện đã mua', icon: ShoppingBag },
 ];
 
 export default function WalletPage() {
@@ -64,6 +66,9 @@ export default function WalletPage() {
   const [billPreview, setBillPreview] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tsToken, setTsToken] = useState('');
+  const [tsReset, setTsReset] = useState(0);
+  const turnstileCfg = useTurnstileConfig();
 
   const [transactions, setTransactions] = useState([]);
   const [purchases, setPurchases] = useState([]);
@@ -186,17 +191,23 @@ export default function WalletPage() {
       setMsg('Vui lòng đăng nhập tài khoản khách trước khi nạp mã.');
       return;
     }
+    if (turnstileCfg.enabled && !tsToken) {
+      setMsg('Vui lòng hoàn thành xác minh chống bot trước khi đổi mã.');
+      return;
+    }
     setBusy(true);
     setMsg('');
     try {
-      const res = await workerApi.redeemVoucher(customer.id, voucherCode);
+      const res = await workerApi.redeemVoucher(customer.id, voucherCode, tsToken);
       setVoucherCode('');
+      setTsReset((r) => r + 1);
       clearStoryCache(`wallet_extra_${customer.id}`);
       await refreshWallet(customer.id);
       await reloadCustomerWalletData();
       setMsg(`Nạp thành công +${Number(res.amount).toLocaleString('vi-VN')}đ! Số dư mới: ${Number(res.balance).toLocaleString('vi-VN')}đ`);
     } catch (e) {
       setMsg(e.message || 'Nạp mã thất bại.');
+      setTsReset((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -290,23 +301,29 @@ export default function WalletPage() {
             <div className="text-2xl font-bold text-rimuru-600 dark:text-rimuru-400">{balance.toLocaleString('vi-VN')}đ</div>
           </div>
           <div className="flex flex-wrap gap-2 text-xs font-semibold">
-            {WALLET_TAB_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => switchTab(item.id)}
-                className={`rounded-btn border px-3 py-1.5 ${
-                  tab === item.id ? 'border-rimuru-500 bg-rimuru-500 text-white' : 'border-rimuru-200 bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/50'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            {WALLET_TAB_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-btn border px-3 py-1.5 ${
+                    active ? 'border-rimuru-500 bg-rimuru-500 text-white' : 'border-rimuru-200 bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/50'
+                  }`}
+                >
+                  <Icon key={active ? `${item.id}-on` : `${item.id}-off`} className={`h-3.5 w-3.5 ${active ? 'animate-rm-ico-pop' : ''}`} strokeWidth={2} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
       <div className="rounded-card border border-rimuru-200 bg-white p-5 text-xs dark:border-rimuru-800 dark:bg-rimuru-900">
+        <div key={tab} className="animate-rm-tab">
         {tab === 'topup' && (
           <div className="grid items-start gap-5 md:grid-cols-2">
             <div className="space-y-3">
@@ -380,9 +397,10 @@ export default function WalletPage() {
               placeholder="Nhập mã voucher..."
               className="w-full rounded-btn border border-rimuru-200 bg-rimuru-50 px-3 py-2 outline-none dark:border-rimuru-800 dark:bg-rimuru-800/50"
             />
+            <TurnstileBox onToken={setTsToken} resetKey={tsReset} />
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || (turnstileCfg.enabled && !tsToken)}
               onClick={handleRedeem}
               className="rounded-btn bg-rimuru-500 px-4 py-2 font-semibold text-white disabled:opacity-50"
             >
@@ -561,6 +579,7 @@ export default function WalletPage() {
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

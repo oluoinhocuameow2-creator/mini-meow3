@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BookOpen, Coins, Crown, Image, Settings, Users, Wallet } from 'lucide-react';
 import { workerApi } from '../../services/api';
 import { useAudio } from '../../contexts/AudioContext';
 import { clearStoryCache, fetchCommunityMeta, fetchHomeData, fetchStoryDetail } from '../../services/storyService';
 import { compressImageToWebp, getDataUrlKb, uploadWebpToStorage } from '../../utils/imageWebp';
+import TurnstileBox, { useTurnstileConfig } from '../../components/TurnstileBox';
 
 const ADMIN_TABS = [
-  { id: 'wallet', label: 'Ví & Nạp tiền' },
-  { id: 'stories', label: 'Truyện & Chương' },
-  { id: 'pricing', label: 'Giá chương' },
-  { id: 'vip', label: 'Cấp VIP' },
-  { id: 'banner', label: 'Banner nổi bật' },
-  { id: 'customers', label: 'Khách & Thông báo' },
-  { id: 'system', label: 'Hệ thống & Nhạc' },
+  { id: 'wallet', label: 'Ví & Nạp tiền', icon: Wallet },
+  { id: 'stories', label: 'Truyện & Chương', icon: BookOpen },
+  { id: 'pricing', label: 'Giá chương', icon: Coins },
+  { id: 'vip', label: 'Cấp VIP', icon: Crown },
+  { id: 'banner', label: 'Banner nổi bật', icon: Image },
+  { id: 'customers', label: 'Khách & Thông báo', icon: Users },
+  { id: 'system', label: 'Hệ thống & Nhạc', icon: Settings },
 ];
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
@@ -47,6 +49,9 @@ export default function AdminLayout() {
   const [dangerModal, setDangerModal] = useState(null);
   const [password, setPassword] = useState('');
   const [authErr, setAuthErr] = useState('');
+  const [tsToken, setTsToken] = useState('');
+  const [tsReset, setTsReset] = useState(0);
+  const turnstileCfg = useTurnstileConfig();
   const [busy, setBusy] = useState(false);
   const [uploadingImg, setUploadingImg] = useState('');
 
@@ -355,15 +360,20 @@ export default function AdminLayout() {
   };
 
   const handleLogin = async () => {
+    if (turnstileCfg.enabled && !tsToken) {
+      setAuthErr('Vui lòng hoàn thành xác minh chống bot trước khi mở khóa.');
+      return;
+    }
     setAuthErr('');
     setBusy(true);
     try {
-      const res = await workerApi.adminLogin(password);
+      const res = await workerApi.adminLogin(password, tsToken);
       sessionStorage.removeItem('rm_admin_token');
       setToken(res.token);
       setPassword('');
     } catch (e) {
       setAuthErr(e.message || 'Sai mật khẩu quản trị');
+      setTsReset((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -911,9 +921,10 @@ export default function AdminLayout() {
           placeholder="Nhập mật khẩu quản trị..."
           className={`${INPUT_CLS} mt-3`}
         />
+        <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="mt-3" />
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || (turnstileCfg.enabled && !tsToken)}
           onClick={handleLogin}
           className="mt-3 w-full rounded-btn bg-rimuru-500 py-2.5 text-xs font-bold text-white hover:bg-rimuru-600 disabled:opacity-50"
         >
@@ -1083,6 +1094,7 @@ export default function AdminLayout() {
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
         {ADMIN_TABS.map((t) => {
           const active = activeTab === t.id;
+          const Icon = t.icon;
           return (
             <button
               key={t.id}
@@ -1094,6 +1106,7 @@ export default function AdminLayout() {
                   : 'border-rimuru-200 bg-white text-rimuru-800 hover:border-rimuru-400 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-200'
               }`}
             >
+              <Icon key={active ? `${t.id}-on` : `${t.id}-off`} className={`h-3.5 w-3.5 ${active ? 'animate-rm-ico-pop' : ''}`} strokeWidth={2} />
               <span>{t.label}</span>
               {t.id === 'wallet' && pendingTopupsCount > 0 && (
                 <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${active ? 'bg-white text-rose-600' : 'bg-rose-500 text-white'}`}>
@@ -1115,6 +1128,7 @@ export default function AdminLayout() {
       <div className="rounded-card border border-rimuru-200 bg-white p-3.5 text-xs sm:p-5 dark:border-rimuru-800 dark:bg-rimuru-900">
         {loadingData && <div className="mb-3 opacity-70">Đang tải dữ liệu quản trị...</div>}
 
+        <div key={activeTab} className="animate-rm-tab">
         {activeTab === 'wallet' && (
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <div className={CARD_CLS}>
@@ -2383,15 +2397,16 @@ export default function AdminLayout() {
               </div>
           </div>
         )}
+        </div>
       </div>
 
       {previewBill && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
           onClick={() => setPreviewBill('')}
         >
           <div
-            className="w-full max-w-lg space-y-3 rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-800 dark:bg-rimuru-900"
+            className="animate-rm-modal w-full max-w-lg space-y-3 rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-800 dark:bg-rimuru-900"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between text-xs font-bold">
@@ -2406,8 +2421,8 @@ export default function AdminLayout() {
       )}
 
       {confirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-card border border-rimuru-200 bg-white p-5 text-xs shadow-xl dark:border-rimuru-800 dark:bg-rimuru-900">
+        <div className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="animate-rm-modal w-full max-w-md space-y-4 rounded-card border border-rimuru-200 bg-white p-5 text-xs shadow-xl dark:border-rimuru-800 dark:bg-rimuru-900">
             <div className="text-sm font-bold">
               {confirmModal === 'save' && 'Xác nhận lưu thay đổi'}
               {confirmModal === 'discard' && 'Xác nhận hủy thay đổi'}
@@ -2478,8 +2493,8 @@ export default function AdminLayout() {
       )}
 
       {dangerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm space-y-4 rounded-card border border-rose-300 bg-white p-5 text-xs shadow-xl dark:border-rose-800 dark:bg-rimuru-900">
+        <div className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="animate-rm-modal w-full max-w-sm space-y-4 rounded-card border border-rose-300 bg-white p-5 text-xs shadow-xl dark:border-rose-800 dark:bg-rimuru-900">
             <div className="text-sm font-bold text-rose-600 dark:text-rose-400">{dangerModal.title}</div>
             <p className="opacity-85">{dangerModal.text}</p>
             <div className="flex justify-end gap-2">
