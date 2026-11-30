@@ -396,6 +396,36 @@ async function purgeHomeCache() {
   ]);
 }
 
+function parseChapterPrice(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^0-9,.-]/g, '')
+    .replace(/\.(?=\d{3}(?:\D|$))/g, '')
+    .replace(',', '.');
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+function extractChapterPrice(ch) {
+  if (!ch || typeof ch !== 'object') return 0;
+  return parseChapterPrice(
+    ch.price ?? ch.chapterPrice ?? ch.cost ?? ch.coinPrice ?? ch.vipPrice ?? ch.unlockPrice ?? 0
+  );
+}
+
+function extractChapterRequiredPoints(ch) {
+  if (!ch || typeof ch !== 'object') return 0;
+  return Math.max(0, Math.floor(Number(ch.requiredPoints || ch.pointsRequired || ch.points || 0) || 0));
+}
+
+function extractChapterVip(ch, price = extractChapterPrice(ch), reqPts = extractChapterRequiredPoints(ch)) {
+  if (!ch || typeof ch !== 'object') return false;
+  const rawVip = ch.vip ?? ch.isVip ?? ch.isVIP ?? ch.paid;
+  const boolVip = rawVip === true || String(rawVip).toLowerCase() === 'true' || rawVip === 1;
+  return Boolean(boolVip || price > 0 || reqPts > 0);
+}
+
 async function purgeCommentsCache() {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (!cache) return;
@@ -1503,8 +1533,8 @@ export default {
 
         const price =
           type === 'full'
-            ? Number(storyInfo.fullPrice ?? storyInfo.price ?? 0)
-            : Number(chapterData?.price ?? 0);
+            ? parseChapterPrice(storyInfo.fullPrice ?? storyInfo.price ?? 0)
+            : extractChapterPrice(chapterData);
 
         if (!Number.isFinite(price) || price <= 0) {
           return json({ error: 'Truyện/chương này chưa cài đặt giá bán hoặc đang miễn phí.' }, 400);
@@ -1677,8 +1707,8 @@ export default {
           for (const chId of ids) {
             if (existingChaps?.[chId]) continue;
             const ch = Array.isArray(chaptersRaw) ? chaptersRaw[Number(chId)] : chaptersRaw[chId];
-            const p = Number(ch?.price || 0);
-            if (ch && ch.vip && p > 0) {
+            const p = extractChapterPrice(ch);
+            if (ch && extractChapterVip(ch, p) && p > 0) {
               toBuy.push({ id: chId, title: ch.title || `Chương ${chId}`, price: p });
               total += p;
             }
@@ -2216,48 +2246,187 @@ export default {
         return json({ ok: true, storyId: sid, chapterId: chId });
       }
 
+      if (path === '/api/admin/pricing/chapters' && request.method === 'GET') {
+        const actor = await resolveEditorActor(request, env);
+        if (!actor) return json({ error: 'Unauthorized' }, 401);
+        const sid = String(url.searchParams.get('storyId') || '').trim();
+        if (!sid) return json({ error: 'Thiếu storyId' }, 400);
+        const access = await canActorManageStory(env, actor, sid);
+        if (!access.ok) return json({ error: access.error }, access.status);
+
+        const safeSid = encodeURIComponent(sid);
+        const [rawChaps, catChaps] = await Promise.all([
+          fbGet(env, `/stories/${safeSid}/chapters`).catch(() => null),
+          fbGet(env, `/storyCatalog/${safeSid}/chapters`).catch(() => null),
+        ]);
+
+        const toEntries = (obj) =>
+          Array.isArray(obj)
+            ? obj.map((c, idx) => [String(idx), c]).filter(([, c]) => c && typeof c === 'object')
+            : Object.entries(obj || {}).filter(([, c]) => c && typeof c === 'object');
+
+        const fullMap = Object.fromEntries(toEntries(rawChaps));
+        const catMap = Object.fromEntries(toEntries(catChaps));
+        const allIds = Array.from(new Set([...Object.keys(fullMap), ...Object.keys(catMap)]));
+
+        const numExtract = (idStr) => {
+          const m = String(idStr || '').match(/\d+(?:\.\d+)?/);
+          return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER;
+        };
+
+        let catalogOutOfSyncCount = 0;
+        let legacyPriceCount = 0;
+
+        const chapters = allIds
+          .map((cid) => {
+            const fullC = fullMap[cid] || {};
+            const catC = catMap[cid] || {};
+            const merged = { ...catC, ...fullC };
+            const fullPrice = extractChapterPrice(fullC);
+            const catPrice = extractChapterPrice(catC);
+            const price = fullPrice > 0 ? fullPrice : catPrice;
+            const reqPts = extractChapterRequiredPoints(merged);
+            const fullVip = extractChapterVip(fullC, fullPrice, reqPts);
+            const catVip = extractChapterVip(catC, catPrice, reqPts);
+            const vip = fullVip || catVip;
+
+            const hasLegacyKey =
+              fullC.chapterPrice !== undefined ||
+              fullC.vipPrice !== undefined ||
+              fullC.unlockPrice !== undefined ||
+              fullC.cost !== undefined ||
+              fullC.coinPrice !== undefined ||
+              typeof fullC.price === 'string';
+            if (hasLegacyKey && price > 0) legacyPriceCount++;
+
+            const catStoredPrice = Number(catC?.price ?? 0) || 0;
+            const catStoredVip = Boolean(catC?.vip);
+            if (!catMap[cid] || catStoredPrice !== price || catStoredVip !== vip) {
+              catalogOutOfSyncCount++;
+            }
+
+            return {
+              id: cid,
+              title: String(merged.title || merged.name || `Chương ${cid}`),
+              vip,
+              price,
+              requiredPoints: reqPts,
+              updatedAt: Number(merged.updatedAt || merged.createdAt || 0) || 0,
+            };
+          })
+          .sort((a, b) => {
+            const na = numExtract(a.id);
+            const nb = numExtract(b.id);
+            if (na !== nb) return na - nb;
+            return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+          });
+
+        return json({
+          ok: true,
+          storyId: sid,
+          chapters,
+          catalogOutOfSyncCount,
+          legacyPriceCount,
+        });
+      }
+
       if (path === '/api/admin/pricing/bulk' && request.method === 'POST') {
         const actor = await resolveEditorActor(request, env);
         if (!actor) return json({ error: 'Unauthorized' }, 401);
-        const { storyId, price, fromChapter } = await request.json().catch(() => ({}));
-        const sid = String(storyId || '').trim();
-        const val = Number(price);
-        const minNum = Number(fromChapter) || 1;
-        if (!sid || !Number.isFinite(val) || val < 0) {
-          return json({ error: 'Thông tin set giá không hợp lệ' }, 400);
+        const body = await request.json().catch(() => ({}));
+        const sid = String(body.storyId || '').trim();
+        if (!sid) {
+          return json({ error: 'Thiếu thông tin truyện cần set giá' }, 400);
         }
 
         const access = await canActorManageStory(env, actor, sid);
         if (!access.ok) return json({ error: access.error }, access.status);
 
         const safeSid = encodeURIComponent(sid);
-        const chapters = await fbGet(env, `/stories/${safeSid}/chapters`);
-        if (!chapters) return json({ error: 'Truyện chưa có chương nào' }, 404);
+        const [chapters, catalogChapters] = await Promise.all([
+          fbGet(env, `/stories/${safeSid}/chapters`).catch(() => null),
+          fbGet(env, `/storyCatalog/${safeSid}/chapters`).catch(() => null),
+        ]);
+        if (!chapters && !catalogChapters) {
+          return json({ error: 'Truyện chưa có chương nào' }, 404);
+        }
+
+        const toEntries = (obj) =>
+          Array.isArray(obj)
+            ? obj.map((c, idx) => [String(idx), c]).filter(([, c]) => c && typeof c === 'object')
+            : Object.entries(obj || {}).filter(([, c]) => c && typeof c === 'object');
+
+        const fullMap = Object.fromEntries(toEntries(chapters));
+        const catMap = Object.fromEntries(toEntries(catalogChapters));
 
         const patchFull = {};
         const patchCatalog = {};
         let updatedCount = 0;
-        const entries = Array.isArray(chapters)
-          ? chapters.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
-          : Object.entries(chapters);
 
-        for (const [cid, ch] of entries) {
-          const numMatch = cid.match(/\d+/);
-          const chNum = numMatch ? Number(numMatch[0]) : Number(cid);
-          if (!Number.isFinite(chNum) || chNum >= minNum) {
-            patchFull[`${cid}/vip`] = val > 0;
-            patchFull[`${cid}/price`] = val;
-            patchCatalog[`${cid}/vip`] = val > 0;
+        if (Array.isArray(body.items)) {
+          if (body.items.length === 0) {
+            return json({ error: 'Chưa có thay đổi giá chương nào để lưu.' }, 400);
+          }
+          for (const item of body.items) {
+            const cid = String(item?.chapterId ?? item?.id ?? '').trim();
+            if (!cid) continue;
+            const existing = fullMap[cid] || catMap[cid];
+            if (!existing) continue;
+
+            const rawItemPrice = item?.price;
+            const val =
+              rawItemPrice === '' || rawItemPrice === null || rawItemPrice === undefined
+                ? 0
+                : parseChapterPrice(rawItemPrice);
+            if (typeof rawItemPrice === 'number' && (!Number.isFinite(rawItemPrice) || rawItemPrice < 0)) {
+              return json({ error: `Giá chương ${cid} không hợp lệ` }, 400);
+            }
+            const reqPts = extractChapterRequiredPoints(existing);
+            const vipFlag = val > 0 || reqPts > 0 ? true : Boolean(item?.vip);
+
+            if (fullMap[cid]) {
+              patchFull[`${cid}/vip`] = vipFlag;
+              patchFull[`${cid}/price`] = val;
+              for (const legacyKey of ['chapterPrice', 'cost', 'coinPrice', 'vipPrice', 'unlockPrice']) {
+                if (fullMap[cid][legacyKey] !== undefined) patchFull[`${cid}/${legacyKey}`] = null;
+              }
+            }
+            patchCatalog[`${cid}/vip`] = vipFlag;
             patchCatalog[`${cid}/price`] = val;
+            if (!catMap[cid]?.title) {
+              patchCatalog[`${cid}/title`] = String(existing.title || existing.name || `Chương ${cid}`);
+            }
+            if (reqPts > 0 && Number(catMap[cid]?.requiredPoints || 0) !== reqPts) {
+              patchCatalog[`${cid}/requiredPoints`] = reqPts;
+            }
             updatedCount++;
+          }
+        } else {
+          const rawNum = Number(body.price);
+          const minNum = Number(body.fromChapter) || 1;
+          if (!Number.isFinite(rawNum) || rawNum < 0) {
+            return json({ error: 'Thông tin set giá không hợp lệ' }, 400);
+          }
+          const val = Math.floor(rawNum);
+          for (const [cid] of Object.entries(fullMap)) {
+            const numMatch = cid.match(/\d+/);
+            const chNum = numMatch ? Number(numMatch[0]) : Number(cid);
+            if (!Number.isFinite(chNum) || chNum >= minNum) {
+              patchFull[`${cid}/vip`] = val > 0;
+              patchFull[`${cid}/price`] = val;
+              patchCatalog[`${cid}/vip`] = val > 0;
+              patchCatalog[`${cid}/price`] = val;
+              updatedCount++;
+            }
           }
         }
 
         if (updatedCount > 0) {
-          await Promise.all([
-            fbPatch(env, `/stories/${safeSid}/chapters`, patchFull),
-            fbPatch(env, `/storyCatalog/${safeSid}/chapters`, patchCatalog),
-          ]);
+          const writes = [fbPatch(env, `/storyCatalog/${safeSid}/chapters`, patchCatalog)];
+          if (Object.keys(patchFull).length > 0) {
+            writes.push(fbPatch(env, `/stories/${safeSid}/chapters`, patchFull));
+          }
+          await Promise.all(writes);
           await purgeHomeCache();
         }
         return json({ ok: true, updatedCount });
@@ -2616,10 +2785,10 @@ export default {
         const ch = await fbGet(env, `/stories/${safeSid}/chapters/${safeChId}`);
         if (!ch) return json({ error: 'Không tìm thấy chương.' }, 404);
 
-        const price = Number(ch.price || 0);
-        const reqPts = Number(ch.requiredPoints || ch.pointsRequired || ch.points || 0);
-        const isUnpublished = Boolean(ch.vip) && price <= 0 && reqPts <= 0;
-        const isVip = Boolean(ch.vip) && (price > 0 || reqPts > 0 || isUnpublished);
+        const price = extractChapterPrice(ch);
+        const reqPts = extractChapterRequiredPoints(ch);
+        const isUnpublished = extractChapterVip(ch, price, reqPts) && price <= 0 && reqPts <= 0;
+        const isVip = extractChapterVip(ch, price, reqPts);
         if (isVip) {
           const cid = await resolveCidValue(request, env, body.customerId);
           if (!cid) {
@@ -2826,7 +2995,9 @@ export default {
               totalViews += Number(c?.views) || 0;
               totalWords += Number(c?.wordCount || c?.words || 0) || 0;
               const chTime = Number(c?.updatedAt || c?.createdAt || 0);
-              const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
+              const chPrice = extractChapterPrice(c);
+              const chPts = extractChapterRequiredPoints(c);
+              const isUnpublished = extractChapterVip(c, chPrice, chPts) && chPrice <= 0 && chPts <= 0;
               if (chTime > 0 && !isUnpublished) {
                 recentChapters.push({
                   storyId: id,
@@ -3801,7 +3972,18 @@ export default {
         const access = await canActorManageStory(env, actor, sid);
         if (!access.ok) return json({ error: access.error }, access.status);
         const ch = await fbGet(env, `/stories/${encodeURIComponent(sid)}/chapters/${encodeURIComponent(chId)}`).catch(() => null);
-        return json({ ok: true, chapter: ch || null });
+        if (!ch) return json({ ok: true, chapter: null });
+        const resolvedPrice = extractChapterPrice(ch);
+        const resolvedPts = extractChapterRequiredPoints(ch);
+        return json({
+          ok: true,
+          chapter: {
+            ...ch,
+            price: resolvedPrice,
+            requiredPoints: resolvedPts,
+            vip: extractChapterVip(ch, resolvedPrice, resolvedPts),
+          },
+        });
       }
 
       if (path === '/api/admin/chapters/export' && request.method === 'GET') {
@@ -3826,15 +4008,19 @@ export default {
           return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER;
         };
         const list = entries
-          .map(([cid, c]) => ({
-            id: cid,
-            title: String(c?.title || c?.name || `Chương ${cid}`),
-            vip: Boolean(c?.vip),
-            price: Number(c?.price) || 0,
-            requiredPoints: Number(c?.requiredPoints || c?.pointsRequired || c?.points || 0) || 0,
-            content: String(c?.content || c?.text || ''),
-            updatedAt: Number(c?.updatedAt || c?.createdAt || 0) || 0,
-          }))
+          .map(([cid, c]) => {
+            const p = extractChapterPrice(c);
+            const pts = extractChapterRequiredPoints(c);
+            return {
+              id: cid,
+              title: String(c?.title || c?.name || `Chương ${cid}`),
+              vip: extractChapterVip(c, p, pts),
+              price: p,
+              requiredPoints: pts,
+              content: String(c?.content || c?.text || ''),
+              updatedAt: Number(c?.updatedAt || c?.createdAt || 0) || 0,
+            };
+          })
           .sort((a, b) => {
             const na = numExtract(a.id);
             const nb = numExtract(b.id);

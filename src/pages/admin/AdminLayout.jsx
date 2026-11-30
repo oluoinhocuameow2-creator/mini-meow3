@@ -6,6 +6,7 @@ import { useAudio } from '../../contexts/AudioContext';
 import { clearStoryCache, fetchCommunityMeta, fetchHomeData, fetchStoryDetail } from '../../services/storyService';
 import { compressImageToWebp, getDataUrlKb, uploadWebpToStorage } from '../../utils/imageWebp';
 import ChapterExportModal from '../../components/ChapterExportModal';
+import AdminPricingManager from '../../components/admin/AdminPricingManager';
 import RichTextEditor from '../../components/RichTextEditor';
 import { stripHtmlToWordCount } from '../../utils/richHtml';
 
@@ -20,7 +21,6 @@ const ADMIN_TABS = [
 ];
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
-const QUICK_CHAP_PRICES = [0, 1000, 2000, 3000, 5000];
 
 const TOPUP_STATUS_TEXT = {
   pending: 'Chờ duyệt',
@@ -88,9 +88,6 @@ export default function AdminLayout() {
   const [chapVip, setChapVip] = useState(false);
   const [chapContent, setChapContent] = useState('');
   const [exportModalOpen, setExportModalOpen] = useState(false);
-
-  const [bulkPriceVal, setBulkPriceVal] = useState('2000');
-  const [bulkFromChap, setBulkFromChap] = useState('1');
 
   const [vipCustomerId, setVipCustomerId] = useState('');
   const [vipStoryId, setVipStoryId] = useState('');
@@ -621,18 +618,6 @@ export default function AdminLayout() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleBulkPrice = () => {
-    if (!selectedStoryId) return;
-    const price = Number(bulkPriceVal) || 0;
-    const fromChapter = Number(bulkFromChap) || 1;
-    queueOp(
-      `bulk_price_${selectedStoryId}`,
-      `Đặt giá ${price.toLocaleString('vi-VN')}đ từ chương ${fromChapter}`,
-      () => workerApi.bulkPrice({ storyId: selectedStoryId, price, fromChapter }, token)
-    );
-    setStatusMsg('Đã thêm thay đổi giá chương vào hàng chờ lưu.');
   };
 
   const handleGrantVip = async () => {
@@ -1934,53 +1919,19 @@ export default function AdminLayout() {
         )}
 
         {activeTab === 'pricing' && (
-          <div className={`${CARD_CLS} max-w-lg`}>
-            <h2 className="text-sm font-extrabold text-rimuru-700 dark:text-rimuru-300">Đặt giá chương hàng loạt</h2>
-            <div>
-              <FieldLabel>Chọn truyện</FieldLabel>
-              <select value={selectedStoryId} onChange={(e) => setSelectedStoryId(e.target.value)} className={INPUT_CLS}>
-                {stories.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title} · {s.chaptersCount} chương
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <FieldLabel>Từ chương số</FieldLabel>
-                <input type="number" inputMode="numeric" value={bulkFromChap} onChange={(e) => setBulkFromChap(e.target.value)} placeholder="1" className={INPUT_CLS} />
-              </div>
-              <div>
-                <FieldLabel>Giá đồng loạt (đồng · nhập 0 nếu miễn phí)</FieldLabel>
-                <input type="number" inputMode="numeric" value={bulkPriceVal} onChange={(e) => setBulkPriceVal(e.target.value)} placeholder="2000" className={INPUT_CLS} />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_CHAP_PRICES.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setBulkPriceVal(String(p))}
-                  className={`rounded-tag border px-2.5 py-1 text-[11px] font-bold ${
-                    String(bulkPriceVal) === String(p)
-                      ? 'border-rimuru-500 bg-rimuru-500 text-white'
-                      : 'border-rimuru-200 bg-white dark:border-rimuru-700 dark:bg-rimuru-900'
-                  }`}
-                >
-                  {p === 0 ? 'Miễn phí' : `${p.toLocaleString('vi-VN')}đ`}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleBulkPrice}
-              className="w-full rounded-btn bg-rimuru-500 py-2.5 font-bold text-white hover:bg-rimuru-600 disabled:opacity-50 sm:w-auto sm:px-5"
-            >
-              Đưa vào danh sách lưu
-            </button>
-          </div>
+          <AdminPricingManager
+            stories={stories}
+            selectedStoryId={selectedStoryId}
+            onSelectStory={setSelectedStoryId}
+            token={token}
+            onStatus={setStatusMsg}
+            onSaved={() => {
+              if (!selectedStoryId) return;
+              fetchStoryDetail(selectedStoryId)
+                .then((d) => setStoryChapters(d?.chapters || []))
+                .catch(() => {});
+            }}
+          />
         )}
 
         {activeTab === 'vip' && (

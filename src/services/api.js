@@ -29,6 +29,7 @@ const EDITOR_SHARED_ADMIN_PATHS = new Set([
   '/admin/story/save',
   '/admin/chapter/save',
   '/admin/chapter/delete',
+  '/admin/pricing/chapters',
   '/admin/pricing/bulk',
   '/admin/chapter',
   '/admin/chapters/export',
@@ -88,6 +89,8 @@ export const workerApi = {
   saveChapter: (payload, token) => postJson('/admin/chapter/save', payload, token),
   deleteChapter: (storyId, chapterId, token) =>
     postJson('/admin/chapter/delete', { storyId, chapterId }, token),
+  getPricingChapters: (storyId, token) =>
+    getWorkerJson(`/admin/pricing/chapters?storyId=${encodeURIComponent(storyId)}`, token),
   bulkPrice: (payload, token) => postJson('/admin/pricing/bulk', payload, token),
   saveBanner: (items, token) => postJson('/admin/banner/save', { items }, token),
   saveTags: (tags, token) => postJson('/admin/tags/save', { tags }, token),

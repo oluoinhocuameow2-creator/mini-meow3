@@ -128,6 +128,31 @@ function normalizeTags(raw) {
   return [];
 }
 
+function parseChapterPrice(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^0-9,.-]/g, '')
+    .replace(/\.(?=\d{3}(?:\D|$))/g, '')
+    .replace(',', '.');
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+function extractChapterPrice(c) {
+  if (!c || typeof c !== 'object') return 0;
+  return parseChapterPrice(
+    c.price ?? c.chapterPrice ?? c.cost ?? c.coinPrice ?? c.vipPrice ?? c.unlockPrice ?? 0
+  );
+}
+
+function extractChapterVip(c, price, reqPts) {
+  if (!c || typeof c !== 'object') return false;
+  const rawVip = c.vip ?? c.isVip ?? c.isVIP ?? c.paid;
+  const boolVip = rawVip === true || String(rawVip).toLowerCase() === 'true' || rawVip === 1;
+  return Boolean(boolVip || price > 0 || reqPts > 0);
+}
+
 export async function fetchHomeData() {
   const key = 'home_data';
   const cached = getCached(key);
@@ -214,7 +239,9 @@ export async function fetchHomeData() {
             totalViews += Number(c?.views) || 0;
             totalWords += Number(c?.wordCount || c?.words || 0) || 0;
             const chTime = Number(c?.updatedAt || c?.createdAt || 0);
-            const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
+            const chPrice = extractChapterPrice(c);
+            const chPts = Number(c?.requiredPoints || c?.pointsRequired || c?.points || 0) || 0;
+            const isUnpublished = extractChapterVip(c, chPrice, chPts) && chPrice <= 0 && chPts <= 0;
             if (chTime > 0 && !isUnpublished) {
               recentChapters.push({
                 storyId: id,
@@ -290,16 +317,20 @@ export async function fetchStoryDetail(storyId) {
       ? chaptersRaw.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
       : Object.entries(chaptersRaw || {}).filter(([, c]) => c);
 
-    let chapters = entries.map(([cid, c]) => ({
-      id: cid,
-      title: c.title || c.name || `Chương ${cid}`,
-      vip: Boolean(c.vip),
-      price: Number(c.price) || 0,
-      requiredPoints: Number(c.requiredPoints || c.pointsRequired || c.points) || 0,
-      wordCount: Number(c.wordCount ?? c.words ?? c.word_count ?? 0) || 0,
-      views: Number(c.views) || 0,
-      endBadge: String(c.endBadge ?? c.chapterEnding ?? c.endingBadge ?? c.endType ?? c.chapterEndStatus ?? '').trim(),
-    }));
+    let chapters = entries.map(([cid, c]) => {
+      const price = extractChapterPrice(c);
+      const requiredPoints = Number(c.requiredPoints || c.pointsRequired || c.points) || 0;
+      return {
+        id: cid,
+        title: c.title || c.name || `Chương ${cid}`,
+        vip: extractChapterVip(c, price, requiredPoints),
+        price,
+        requiredPoints,
+        wordCount: Number(c.wordCount ?? c.words ?? c.word_count ?? 0) || 0,
+        views: Number(c.views) || 0,
+        endBadge: String(c.endBadge ?? c.chapterEnding ?? c.endingBadge ?? c.endType ?? c.chapterEndStatus ?? '').trim(),
+      };
+    });
 
     if (chapters.length > 0 && chapters.some((c) => !c.wordCount)) {
       const wcRes = await workerApi.storyWords(storyId).catch(() => null);
@@ -324,7 +355,7 @@ export async function fetchStoryDetail(storyId) {
       ).trim(),
       status: normalizeStatus(info.status || info.state),
       summary: info.summary || info.synopsis || info.description || '',
-      fullPrice: Number(info.fullPrice || info.price) || 0,
+      fullPrice: parseChapterPrice(info.fullPrice ?? info.price ?? 0),
       tags: normalizeTags(info.tags || info.genre),
       chapters,
     });
