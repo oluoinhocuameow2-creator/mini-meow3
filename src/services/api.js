@@ -79,8 +79,8 @@ export const workerApi = {
     postJson('/admin/voucher/create', { amount, slots, quantity }, token),
   revokeVoucher: (code, token) =>
     postJson('/admin/voucher/revoke', { code }, token),
-  approveTopup: (requestId, approve, token) =>
-    postJson('/admin/topup/approve', { requestId, approve }, token),
+  approveTopup: (requestId, approve, token, reason = '') =>
+    postJson('/admin/topup/approve', { requestId, approve, reason }, token),
   grantVip: (payload, token) => postJson('/admin/vip/grant', payload, token),
   revokeVip: (payload, token) => postJson('/admin/vip/revoke', payload, token),
   adjustWallet: (payload, token) => postJson('/admin/wallet/adjust', payload, token),
@@ -128,6 +128,8 @@ export const workerApi = {
   postChapterComment: (payload) => postJson('/chapter/comment', payload),
   deleteChapterComment: (payload) => deleteWorkerJson('/chapter/comment', payload),
   adminDashboard: (token) => getWorkerJson('/admin/dashboard', token),
+  adminCustomerPurchases: (customerId, token) =>
+    getWorkerJson(`/admin/customer/purchases?customerId=${encodeURIComponent(customerId)}`, token),
   publicHome: () => getWorkerJson('/public/home'),
   publicRecentComments: () => getWorkerJson('/public/recent-comments'),
   publicRanking: () => getWorkerJson('/public/ranking'),

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Calendar, Check, ChevronLeft, ChevronRight, Eye, FileText, Heart, MessageCircle, Share2 } from 'lucide-react';
 import CanvasReader, { READER_PRESETS } from '../../components/CanvasReader';
+import { SmoothCollapse } from '../../components/SmoothMotion';
 import { useAuth } from '../../contexts/AuthContext';
 import { useWebSettings } from '../../contexts/WebSettingsContext';
 import { workerApi } from '../../services/api';
@@ -223,8 +225,23 @@ export default function ChapterReadPage() {
   const chapters = storyDetail?.chapters || [];
   const sortedChapters = [...chapters].sort((a, b) => Number(a.id) - Number(b.id));
   const curIdx = sortedChapters.findIndex((c) => String(c.id) === String(chapterId));
+  const curChapMeta = curIdx >= 0 ? sortedChapters[curIdx] : null;
   const prevChap = curIdx > 0 ? sortedChapters[curIdx - 1] : null;
   const nextChap = curIdx >= 0 && curIdx < sortedChapters.length - 1 ? sortedChapters[curIdx + 1] : null;
+
+  const displayWordCount =
+    Number(chapter.wordCount || curChapMeta?.wordCount || 0) ||
+    (Array.isArray(chapter.paragraphs)
+      ? chapter.paragraphs
+          .filter((p) => typeof p === 'string' && !p.startsWith('__MEOW_IMG__:'))
+          .join(' ')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length
+      : 0);
+  const displayViews = Number(chapter.views ?? curChapMeta?.views ?? 0) || 0;
+  const displayDate = Number(chapter.updatedAt || curChapMeta?.updatedAt || 0) || 0;
+  const totalChapterComments = (communityThreads.chapter || []).length;
 
   useEffect(() => {
     if (!autoNext || !nextChap || !unlocked) {
@@ -544,9 +561,19 @@ export default function ChapterReadPage() {
           <button
             type="button"
             onClick={handleShareChapter}
-            className="rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-1.5 font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/60"
+            className="inline-flex items-center gap-1 rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-1.5 font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/60"
           >
-            {copiedShare ? '✓ Đã chép link' : '🔗 Chia sẻ'}
+            {copiedShare ? (
+              <>
+                <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>Đã chép link</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3.5 w-3.5" strokeWidth={1.9} />
+                <span>Chia sẻ</span>
+              </>
+            )}
           </button>
           <button type="button" onClick={() => setShowSettings((v) => !v)} className="rounded-btn bg-rimuru-500 px-3 py-1.5 font-semibold text-white">
             Aa Cài đặt đọc
@@ -554,8 +581,8 @@ export default function ChapterReadPage() {
         </div>
       </div>
 
-      {showSettings && (
-        <div className="animate-rm-pop min-w-0 space-y-3 rounded-card border border-rimuru-200 bg-white p-3.5 text-xs text-rimuru-800 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
+      <SmoothCollapse open={showSettings}>
+        <div className="min-w-0 space-y-3 rounded-card border border-rimuru-200 bg-white p-3.5 text-xs text-rimuru-800 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
           <div className="flex items-center justify-between gap-2 border-b border-rimuru-100 pb-2 dark:border-rimuru-800">
             <strong className="text-xs font-bold">Cài đặt đọc truyện</strong>
             <button type="button" onClick={resetReaderSettings} className="rounded-btn border border-rimuru-200 px-2.5 py-1 text-[11px] font-semibold text-rimuru-600 hover:border-rimuru-400 dark:border-rimuru-700 dark:text-rimuru-300">
@@ -651,17 +678,53 @@ export default function ChapterReadPage() {
             </div>
           </div>
         </div>
-      )}
+      </SmoothCollapse>
 
       {unlocked ? (
-        <div className="relative overflow-hidden rounded-card">
-          <div className="pointer-events-none fixed inset-0 z-10 grid select-none grid-cols-3 gap-8 p-8 opacity-[0.045]">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="-rotate-12 text-center text-xs font-bold tracking-widest">
-                Ổ LƯỜI NHỎ CỦA MEOW
-              </div>
-            ))}
-          </div>
+        <div className="relative">
+          <header className="mx-auto max-w-5xl space-y-2 border-b border-current/10 px-2 pb-4 pt-2 text-center sm:px-6 sm:pb-5 sm:pt-3">
+            <Link
+              to={`/story/${storyId}`}
+              className="block text-xs font-medium italic opacity-75 hover:underline sm:text-sm"
+            >
+              {storyDetail?.title || storyId}
+            </Link>
+            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+              {chapter.title}
+            </h1>
+            <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 pt-0.5 text-[11px] font-medium opacity-70 sm:text-xs">
+              {displayWordCount > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <FileText className="h-3.5 w-3.5 opacity-80" />
+                  <span>{displayWordCount.toLocaleString('vi-VN')} chữ</span>
+                </span>
+              )}
+              {displayDate > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="h-3.5 w-3.5 opacity-80" />
+                  <span>
+                    {new Date(displayDate).toLocaleDateString('vi-VN', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Eye className="h-3.5 w-3.5 opacity-80" />
+                <span>{displayViews.toLocaleString('vi-VN')} lượt xem</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Heart className="h-3.5 w-3.5 opacity-80" />
+                <span>{communityLikes.count.toLocaleString('vi-VN')}</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="h-3.5 w-3.5 opacity-80" />
+                <span>{totalChapterComments.toLocaleString('vi-VN')}</span>
+              </span>
+            </div>
+          </header>
           <CanvasReader
             preset={preset}
             fontSize={fontSize}
@@ -732,7 +795,7 @@ export default function ChapterReadPage() {
         </div>
       )}
 
-      {showTts && (
+      <SmoothCollapse open={showTts}>
         <div className="rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <strong className="font-bold">Meow kể chuyện (Audio vi-VN)</strong>
@@ -782,9 +845,9 @@ export default function ChapterReadPage() {
             </div>
           )}
         </div>
-      )}
+      </SmoothCollapse>
 
-      {showChapters && (
+      <SmoothCollapse open={showChapters}>
         <div className="rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
           <div className="mb-2 flex items-center justify-between">
             <strong>Chọn nhanh chương · {sortedChapters.length}</strong>
@@ -816,7 +879,7 @@ export default function ChapterReadPage() {
             ))}
           </div>
         </div>
-      )}
+      </SmoothCollapse>
 
       {unlocked && (
         <section className="space-y-3.5 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 sm:p-5 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
@@ -828,13 +891,14 @@ export default function ChapterReadPage() {
             <button
               type="button"
               onClick={handleToggleChapterLike}
-              className={`rounded-btn border px-3 py-1.5 font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-btn border px-3 py-1.5 font-bold transition ${
                 communityLikes.liked
                   ? 'border-rose-500 bg-rose-500 text-white'
                   : 'border-rimuru-200 bg-rimuru-50 text-rimuru-700 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-100'
               }`}
             >
-              {communityLikes.liked ? '♥ Đã thích' : '♡ Thích chương'} · {communityLikes.count}
+              <Heart className="h-3.5 w-3.5" fill={communityLikes.liked ? 'currentColor' : 'none'} strokeWidth={2} />
+              <span>{communityLikes.liked ? 'Đã thích' : 'Thích chương'} · {communityLikes.count}</span>
             </button>
           </div>
 
@@ -879,7 +943,7 @@ export default function ChapterReadPage() {
                 disabled={commBusy || !chapterDraft.trim()}
                 className="rounded-btn bg-rimuru-500 px-4 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50"
               >
-                Gửi 💗
+                Gửi
               </button>
             </div>
           </form>
@@ -905,6 +969,30 @@ export default function ChapterReadPage() {
           className="rounded-btn border border-rimuru-200 px-3 py-1.5 disabled:opacity-40 dark:border-rimuru-800"
         >
           Chương sau
+        </button>
+      </div>
+
+      {/* Nút chuyển chương trước/sau lơ lửng cùng hàng nút nhạc */}
+      <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-[56px] z-20 flex items-center gap-1.5 sm:bottom-4 sm:left-[64px]">
+        <button
+          type="button"
+          disabled={!prevChap}
+          onClick={() => prevChap && navigate(`/read/${storyId}/${prevChap.id}`)}
+          title={prevChap ? `Chương trước: ${prevChap.title}` : 'Không có chương trước'}
+          aria-label="Chương trước"
+          className="grid h-9 w-9 place-items-center rounded-full border border-rimuru-200/90 bg-white/90 text-rimuru-700 shadow-md backdrop-blur transition hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white disabled:pointer-events-none disabled:opacity-35 sm:h-10 sm:w-10 dark:border-rimuru-700 dark:bg-rimuru-900/90 dark:text-rimuru-200"
+        >
+          <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+        </button>
+        <button
+          type="button"
+          disabled={!nextChap}
+          onClick={() => nextChap && navigate(`/read/${storyId}/${nextChap.id}`)}
+          title={nextChap ? `Chương sau: ${nextChap.title}` : 'Đã đến chương cuối'}
+          aria-label="Chương sau"
+          className="grid h-9 w-9 place-items-center rounded-full border border-rimuru-200/90 bg-white/90 text-rimuru-700 shadow-md backdrop-blur transition hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white disabled:pointer-events-none disabled:opacity-35 sm:h-10 sm:w-10 dark:border-rimuru-700 dark:bg-rimuru-900/90 dark:text-rimuru-200"
+        >
+          <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
         </button>
       </div>
 
@@ -969,7 +1057,7 @@ export default function ChapterReadPage() {
                     disabled={commBusy || !paraDraft.trim()}
                     className="rounded-btn bg-rimuru-500 px-3.5 py-1.5 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50"
                   >
-                    Gửi 💗
+                    Gửi
                   </button>
                 </div>
               </form>

@@ -12,6 +12,7 @@ import {
   setBrowserNotifyEnabled,
 } from '../../utils/browserNotify';
 import { buildUpdateNotifications } from '../../utils/notificationsFeed';
+import { SmoothHeight } from '../../components/SmoothMotion';
 
 export default function NotificationsPage({ stories = [], recentChapters = [] }) {
   const { customer } = useAuth();
@@ -169,8 +170,8 @@ export default function NotificationsPage({ stories = [], recentChapters = [] })
         <div className="grid grid-cols-4 gap-1.5">
           {[
             { id: 'all', label: 'Chung' },
-            { id: 'personal', label: unreadPersonalCount > 0 ? `Cá nhân (${unreadPersonalCount})` : 'Cá nhân' },
             { id: 'followed', label: 'Theo dõi' },
+            { id: 'personal', label: unreadPersonalCount > 0 ? `Cá nhân (${unreadPersonalCount})` : 'Cá nhân' },
             { id: 'bought', label: 'Đã mua' },
           ].map((t) => (
             <button
@@ -189,7 +190,9 @@ export default function NotificationsPage({ stories = [], recentChapters = [] })
         </div>
       </section>
 
-      <section key={tab} className="animate-rm-tab space-y-2 rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
+      <section className="rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
+        <SmoothHeight>
+          <div key={tab} className="animate-rm-tab space-y-2">
         {tab === 'personal' ? (
           !customer?.id ? (
             <div className="py-10 text-center opacity-70">
@@ -267,6 +270,8 @@ export default function NotificationsPage({ stories = [], recentChapters = [] })
             </Link>
           ))
         )}
+          </div>
+        </SmoothHeight>
       </section>
     </div>
   );

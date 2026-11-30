@@ -328,6 +328,7 @@ export async function fetchStoryDetail(storyId) {
         requiredPoints,
         wordCount: Number(c.wordCount ?? c.words ?? c.word_count ?? 0) || 0,
         views: Number(c.views) || 0,
+        updatedAt: Number(c.updatedAt || c.createdAt || 0) || 0,
         endBadge: String(c.endBadge ?? c.chapterEnding ?? c.endingBadge ?? c.endType ?? c.chapterEndStatus ?? '').trim(),
       };
     });
@@ -413,6 +414,9 @@ export async function fetchChapterContent(storyId, chapterId, customerId = '') {
     return setCached(key, {
       title: decodeHtmlEntities(ch?.title || `Chương ${chapterId}`),
       paragraphs,
+      wordCount: Number(ch?.wordCount || ch?.words || ch?.word_count || 0) || 0,
+      views: Number(ch?.views || 0) || 0,
+      updatedAt: Number(ch?.updatedAt || ch?.createdAt || 0) || 0,
     });
   })().finally(() => inflight.delete(key));
 

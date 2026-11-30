@@ -92,7 +92,7 @@ export default function MusicPlayer({ gateReady = true }) {
         </div>
       )}
 
-      <div ref={rootRef} className="fixed bottom-3 left-3 z-20 sm:bottom-4 sm:left-4">
+      <div ref={rootRef} className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 z-20 sm:bottom-4 sm:left-4">
         {expanded && (
           <div className="animate-rm-pop mb-2 w-56 max-w-[calc(100vw-24px)] rounded-[10px] border border-rimuru-200 bg-white/95 p-2.5 text-xs shadow-lg backdrop-blur dark:border-rimuru-700 dark:bg-rimuru-900/95">
             <div className="flex items-center justify-between gap-2 border-b border-rimuru-100 pb-2 dark:border-rimuru-800">
@@ -135,7 +135,7 @@ export default function MusicPlayer({ gateReady = true }) {
           aria-label={expanded ? 'Thu gọn nhạc nền' : 'Mở điều khiển nhạc nền'}
           title={!src ? 'Chưa có nhạc nền' : playing ? 'Đang phát nhạc (nhấn để mở)' : 'Nhạc nền (nhấn để mở)'}
           onClick={() => setExpanded((v) => !v)}
-          className={`relative grid h-10 w-10 place-items-center rounded-full border shadow-md backdrop-blur transition-colors ${
+          className={`relative grid h-9 w-9 place-items-center rounded-full border shadow-md backdrop-blur transition-colors sm:h-10 sm:w-10 ${
             playing
               ? 'border-rimuru-500 bg-rimuru-500 text-white hover:bg-rimuru-600'
               : 'border-rimuru-200 bg-white/95 text-rimuru-600 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900/95 dark:text-rimuru-300'

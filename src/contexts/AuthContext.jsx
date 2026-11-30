@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { getRedirectResult, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { firebaseAuth, googleProvider } from '../services/firebase';
 import { CUSTOMER_TOKEN_KEY, workerApi } from '../services/api';
 
@@ -97,6 +97,28 @@ export function AuthProvider({ children }) {
     };
   }, [customer?.id]);
 
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(firebaseAuth)
+      .then(async (cred) => {
+        const gUser = cred?.user;
+        if (!active || !gUser) return;
+        const idToken = await gUser.getIdToken();
+        const res = await workerApi.authGoogle({
+          idToken,
+          displayName: gUser.displayName || '',
+          photoURL: gUser.photoURL || '',
+        });
+        if (!active) return;
+        saveLocalCustomer(res.customer, res.token);
+        await refreshWallet(res.customer.id);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loginWithId = async (identity, customerId, turnstileToken = '') => {
     const res = await workerApi.authLogin(identity, customerId, turnstileToken);
     saveLocalCustomer(res.customer, res.token);
@@ -105,7 +127,31 @@ export function AuthProvider({ children }) {
   };
 
   const loginWithGoogle = async () => {
-    const cred = await signInWithPopup(firebaseAuth, googleProvider);
+    let cred = null;
+    try {
+      cred = await signInWithPopup(firebaseAuth, googleProvider);
+    } catch (err) {
+      const code = String(err?.code || '');
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(firebaseAuth, googleProvider);
+        return null;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        throw new Error(
+          `Tên miền ${window.location.hostname} chưa được thêm vào Firebase Authorized Domains.`
+        );
+      }
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        throw new Error('Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.');
+      }
+      if (code === 'auth/network-request-failed') {
+        throw new Error('Lỗi kết nối mạng khi xác thực Google. Vui lòng thử lại.');
+      }
+      throw err;
+    }
     const gUser = cred?.user;
     if (!gUser) throw new Error('Không lấy được thông tin tài khoản Google.');
     const idToken = await gUser.getIdToken();

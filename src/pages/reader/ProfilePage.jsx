@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/api';
 import { fetchCustomerAccess } from '../../services/storyService';
 import { compressImageToWebp, uploadWebpToStorage } from '../../utils/imageWebp';
+import { SmoothCollapse, SmoothHeight } from '../../components/SmoothMotion';
 
 export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
   const navigate = useNavigate();
@@ -267,7 +268,7 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
                 {showIdentityBox ? 'Đóng' : 'Đổi tên / ID / Gmail'}
               </button>
             </div>
-            {showIdentityBox && (
+            <SmoothCollapse open={showIdentityBox}>
               <div className="mt-3 space-y-2.5 border-t border-rimuru-200 pt-3 dark:border-rimuru-800">
                 <div>
                   <div className="mb-0.5 text-[10px] font-bold opacity-75">Tên hiển thị</div>
@@ -322,7 +323,7 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
                   {busy ? 'Đang cập nhật...' : 'Lưu thay đổi'}
                 </button>
               </div>
-            )}
+            </SmoothCollapse>
           </div>
 
           {err && (
@@ -370,7 +371,7 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
               <span>{showDeleteBox ? 'Ẩn' : 'Mở'}</span>
             </button>
 
-            {showDeleteBox && (
+            <SmoothCollapse open={showDeleteBox}>
               <div className="mt-2 space-y-2.5 rounded-btn border border-rose-300 bg-rose-50/90 p-3 dark:border-rose-800 dark:bg-rose-950/45">
                 <div className="flex items-start gap-2 text-rose-700 dark:text-rose-200">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
@@ -426,7 +427,7 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
                   </button>
                 </div>
               </div>
-            )}
+            </SmoothCollapse>
           </div>
         </section>
 
@@ -465,7 +466,8 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
             ))}
           </div>
 
-          <div key={profileTab} className="animate-rm-tab">
+          <SmoothHeight>
+            <div key={profileTab} className="animate-rm-tab">
             {loadingAccess && <div className="py-4 text-center opacity-65">Đang tải tủ truyện...</div>}
 
             {!loadingAccess && profileTab === 'reading' && (
@@ -542,7 +544,8 @@ export default function ProfilePage({ onOpenAuth, onOpenGame, stories = [] }) {
                 )}
               </div>
             )}
-          </div>
+            </div>
+          </SmoothHeight>
         </section>
       </div>
     </div>

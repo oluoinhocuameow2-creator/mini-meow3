@@ -6,6 +6,7 @@ import { workerApi } from '../../services/api';
 import { clearStoryCache, fetchCustomerAccess, fetchHomeData, fetchWalletExtra } from '../../services/storyService';
 import { compressImageToWebp, uploadWebpToStorage } from '../../utils/imageWebp';
 import TurnstileBox, { useTurnstileConfig } from '../../components/TurnstileBox';
+import { SmoothHeight } from '../../components/SmoothMotion';
 
 const DB =
   import.meta.env.VITE_FIREBASE_DATABASE_URL ||
@@ -323,7 +324,8 @@ export default function WalletPage() {
       </div>
 
       <div className="rounded-card border border-rimuru-200 bg-white p-5 text-xs dark:border-rimuru-800 dark:bg-rimuru-900">
-        <div key={tab} className="animate-rm-tab">
+        <SmoothHeight>
+          <div key={tab} className="animate-rm-tab">
         {tab === 'topup' && (
           <div className="grid items-start gap-5 md:grid-cols-2">
             <div className="space-y-3">
@@ -579,7 +581,8 @@ export default function WalletPage() {
             )}
           </div>
         )}
-        </div>
+          </div>
+        </SmoothHeight>
       </div>
     </div>
   );

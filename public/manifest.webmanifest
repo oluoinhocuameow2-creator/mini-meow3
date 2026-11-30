@@ -10,15 +10,13 @@
   "theme_color": "#2684c4",
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "https://mini-meow-api.oluoinhocuameow.workers.dev/api/public/site-icon?type=app",
       "sizes": "192x192",
-      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icon-512.png",
+      "src": "https://mini-meow-api.oluoinhocuameow.workers.dev/api/public/site-icon?type=app",
       "sizes": "512x512",
-      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canSeeAuthor, clearStoryCache, fetchCustomerAccess, fetchHomeData, fetchRecentComments, getCachedSiteAssets, getCachedSync } from '../../services/storyService';
 import MeowHomeCalendar from '../../components/MeowHomeCalendar';
 import EditorModal from '../../components/EditorModal';
+import { SmoothHeight } from '../../components/SmoothMotion';
 
 function LazyCover({ src, alt }) {
   const boxRef = useRef(null);
@@ -112,6 +113,7 @@ export default function HomePage({ onOpenGame }) {
   const [loading, setLoading] = useState(() => !cachedHome);
   const [bannerList, setBannerList] = useState(() => cachedHome?.bannerList || []);
   const [stories, setStories] = useState(() => cachedHome?.stories || []);
+  const [editors, setEditors] = useState(() => cachedHome?.editors || []);
   const [viewingEditor, setViewingEditor] = useState(null);
   const [accountsCount, setAccountsCount] = useState(() => Number(cachedHome?.accountsCount) || 0);
   const [siteAssets, setSiteAssets] = useState(() => cachedHome?.assets || cachedSite.assets || {});
@@ -145,6 +147,7 @@ export default function HomePage({ onOpenGame }) {
         if (!active) return;
         setBannerList(data.bannerList);
         setStories(data.stories);
+        setEditors(data.editors || []);
         setAccountsCount(Number(data.accountsCount) || 0);
         setSiteAssets(data.assets || {});
         setAssetsReady(true);
@@ -267,7 +270,7 @@ export default function HomePage({ onOpenGame }) {
         ref={bannerRef}
         onMouseEnter={() => setBannerHover(true)}
         onMouseLeave={() => setBannerHover(false)}
-        className="flex min-w-0 flex-col rounded-card border border-rimuru-200 bg-white p-2 sm:p-3 dark:border-rimuru-700 dark:bg-rimuru-900"
+        className="relative min-w-0 overflow-hidden rounded-card border border-rimuru-400/80 dark:border-rimuru-600/80"
       >
         <div
           onTouchStart={handleBannerTouchStart}
@@ -275,7 +278,7 @@ export default function HomePage({ onOpenGame }) {
           onTouchEnd={handleBannerTouchEnd}
           onTouchCancel={handleBannerTouchEnd}
           style={{ touchAction: 'pan-y' }}
-          className="relative h-64 overflow-hidden rounded-btn border border-rimuru-200 bg-rimuru-100/70 sm:h-72 lg:h-[320px] dark:border-rimuru-700 dark:bg-rimuru-800/50"
+          className="relative h-64 overflow-hidden bg-rimuru-100/70 sm:h-72 lg:h-[320px] dark:bg-rimuru-800/50"
         >
           {bannerList.length > 0 ? (
             <div
@@ -363,15 +366,15 @@ export default function HomePage({ onOpenGame }) {
           )}
         </div>
         {bannerList.length > 1 && (
-          <div className="mt-2.5 flex justify-center gap-1.5">
+          <div className="pointer-events-auto absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-1.5 backdrop-blur-md">
             {bannerList.map((b, idx) => (
               <button
                 key={b.id + idx}
                 type="button"
                 onClick={() => setSlide(idx)}
                 aria-label={`Banner ${idx + 1}`}
-                className={`h-2 rounded-full transition-all duration-300 ${
-                  slide === idx ? 'w-6 bg-rimuru-500' : 'w-2 bg-rimuru-200 dark:bg-rimuru-800'
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  slide === idx ? 'w-5 bg-white shadow-sm' : 'w-1.5 bg-white/50 hover:bg-white/80'
                 }`}
               />
             ))}
@@ -434,7 +437,7 @@ export default function HomePage({ onOpenGame }) {
         ) : rankedStories.length === 0 ? (
           <div className="py-4 text-center opacity-70">Chưa có dữ liệu truyện.</div>
         ) : (
-          <>
+          <SmoothHeight>
             <div className="grid gap-2 sm:grid-cols-2">
               {rankedStories.slice(0, rankLimit).map((s, idx) => (
                 <Link
@@ -478,7 +481,7 @@ export default function HomePage({ onOpenGame }) {
                 </button>
               </div>
             )}
-          </>
+          </SmoothHeight>
         )}
       </section>
 
@@ -647,7 +650,8 @@ export default function HomePage({ onOpenGame }) {
               <option value="paragraph">Đoạn</option>
             </select>
           </div>
-          <div className="max-h-[344px] space-y-2 overflow-y-auto pb-1.5 pr-0.5">
+          <SmoothHeight>
+            <div className="max-h-[344px] space-y-2 overflow-y-auto pb-1.5 pr-0.5">
             {(() => {
               const typeLabels = { story: 'Truyện', chapter: 'Chương', paragraph: 'Đoạn' };
               const filteredComments = recentComments
@@ -708,8 +712,47 @@ export default function HomePage({ onOpenGame }) {
                 );
               });
             })()}
-          </div>
+            </div>
+          </SmoothHeight>
       </section>
+
+      {editors.length > 0 && (
+        <section className="rounded-card border border-rimuru-200 bg-white p-3.5 text-xs sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
+          <SectionTitle title={`Các Nhà edit · ${editors.length}`} />
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {editors.map((ed) => {
+              const storyCount = stories.filter((s) => s.uploaderId === ed.id).length;
+              return (
+                <button
+                  key={ed.id}
+                  type="button"
+                  onClick={() => setViewingEditor(ed)}
+                  className="flex items-center gap-3 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2.5 text-left transition hover:border-rimuru-400 hover:bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/40 dark:hover:border-rimuru-600"
+                >
+                  <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full border border-rimuru-200 bg-rimuru-100 text-sm font-extrabold text-rimuru-600 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-300">
+                    {ed.avatar ? (
+                      <img src={ed.avatar} alt={ed.name} loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      (ed.name || 'M').slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-extrabold text-rimuru-700 dark:text-rimuru-200">{ed.name}</span>
+                      <span className="shrink-0 rounded-tag bg-rimuru-100 px-1.5 py-0.5 text-[10px] font-bold text-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200">
+                        {storyCount} bộ
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-1 text-[11px] opacity-75">
+                      {ed.bio || 'Xem thông tin và các bộ truyện đã đăng'}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <MeowHomeCalendar readingHistory={userAccess?.readingHistory || null} />
 

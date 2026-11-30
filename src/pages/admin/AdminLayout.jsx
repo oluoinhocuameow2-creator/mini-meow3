@@ -121,6 +121,10 @@ export default function AdminLayout() {
   const [headerLogo, setHeaderLogo] = useState('');
   const [loginLogo, setLoginLogo] = useState('');
   const [footerLogo, setFooterLogo] = useState('');
+  const [appIcon, setAppIcon] = useState('');
+  const [viewingPurchases, setViewingPurchases] = useState(null);
+  const [rejectTopupModal, setRejectTopupModal] = useState(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('');
   const [checkinRewards, setCheckinRewards] = useState({ 1: 10, 2: 10, 3: 10, 4: 10, 5: 10, 6: 10, 7: 50 });
   const [roleCustomerId, setRoleCustomerId] = useState('');
   const [roleValue, setRoleValue] = useState('admin');
@@ -213,6 +217,7 @@ export default function AdminLayout() {
       const nextHeader = assetsRaw?.header || '';
       const nextLogin = assetsRaw?.login || '';
       const nextFooter = assetsRaw?.footer || '';
+      const nextAppIcon = assetsRaw?.appIcon || '';
       const nextRewards =
         rewardsRaw && typeof rewardsRaw === 'object'
           ? { 1: 10, 2: 10, 3: 10, 4: 10, 5: 10, 6: 10, 7: 50, ...rewardsRaw }
@@ -222,6 +227,7 @@ export default function AdminLayout() {
       setHeaderLogo(nextHeader);
       setLoginLogo(nextLogin);
       setFooterLogo(nextFooter);
+      setAppIcon(nextAppIcon);
       setCheckinRewards(nextRewards);
       if (!bgmUrl && nextBgm) setBgmUrl(nextBgm);
 
@@ -231,6 +237,7 @@ export default function AdminLayout() {
         headerLogo: nextHeader,
         loginLogo: nextLogin,
         footerLogo: nextFooter,
+        appIcon: nextAppIcon,
         checkinRewards: nextRewards,
         annList: aList,
         chatRooms: rooms,
@@ -286,14 +293,15 @@ export default function AdminLayout() {
     if (
       headerLogo !== savedSnap.headerLogo ||
       loginLogo !== savedSnap.loginLogo ||
-      footerLogo !== savedSnap.footerLogo
+      footerLogo !== savedSnap.footerLogo ||
+      appIcon !== savedSnap.appIcon
     ) {
       autoDirtyItems.push({
         id: 'auto_assets',
-        label: 'Logo trang web',
+        label: 'Logo trang web & icon App',
         run: () =>
           workerApi.saveSystemConfig(
-            { assets: { header: headerLogo, login: loginLogo, footer: footerLogo } },
+            { assets: { header: headerLogo, login: loginLogo, footer: footerLogo, appIcon } },
             token
           ),
       });
@@ -350,6 +358,7 @@ export default function AdminLayout() {
       setHeaderLogo(savedSnap.headerLogo);
       setLoginLogo(savedSnap.loginLogo);
       setFooterLogo(savedSnap.footerLogo);
+      setAppIcon(savedSnap.appIcon || '');
       setCheckinRewards(savedSnap.checkinRewards);
       setAnnList(savedSnap.annList);
       setChatRooms(savedSnap.chatRooms);
@@ -799,23 +808,43 @@ export default function AdminLayout() {
     }
   };
 
-  const handleApproveTopup = async (requestId, approve) => {
+  const handleApproveTopup = async (requestId, approve, reason = '') => {
     setStatusMsg('');
     setBusy(true);
     try {
-      const res = await workerApi.approveTopup(requestId, approve, token);
-      setTopups((prev) => prev.map((t) => (t.id === requestId ? { ...t, status: res.status } : t)));
+      const res = await workerApi.approveTopup(requestId, approve, token, reason);
+      setTopups((prev) =>
+        prev.map((t) =>
+          t.id === requestId ? { ...t, status: res.status, rejectReason: res.rejectReason ?? t.rejectReason } : t
+        )
+      );
       if (approve && res.customerId) {
         clearStoryCache('wealth_ranking');
         setCustList((prev) =>
           prev.map((c) => (c.id === res.customerId ? { ...c, balance: Number(res.balance) || c.balance } : c))
         );
       }
-      setStatusMsg(approve ? 'Đã duyệt nạp chuyển khoản (+ điểm tích lũy cho khách).' : 'Đã từ chối yêu cầu nạp tiền.');
+      setStatusMsg(
+        approve
+          ? 'Đã duyệt nạp chuyển khoản (+ điểm tích lũy cho khách).'
+          : reason?.trim()
+            ? `Đã từ chối yêu cầu nạp tiền (Lý do: ${reason.trim()}).`
+            : 'Đã từ chối yêu cầu nạp tiền.'
+      );
     } catch (e) {
       setStatusMsg(e.message || 'Xử lý yêu cầu thất bại.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleOpenCustomerPurchases = async (cust) => {
+    setViewingPurchases({ customer: cust, loading: true, data: null, error: '' });
+    try {
+      const res = await workerApi.adminCustomerPurchases(cust.id, token);
+      setViewingPurchases({ customer: cust, loading: false, data: res, error: '' });
+    } catch (e) {
+      setViewingPurchases({ customer: cust, loading: false, data: null, error: e.message || 'Không tải được dữ liệu mua hàng.' });
     }
   };
 
@@ -1196,6 +1225,11 @@ export default function AdminLayout() {
                             </span>
                           ) : null}
                         </div>
+                        {t.rejectReason && (
+                          <div className="rounded-btn border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
+                            Lý do từ chối: {t.rejectReason}
+                          </div>
+                        )}
                         <div className="flex flex-wrap gap-2">
                           {t.billImage && (
                             <button
@@ -1219,7 +1253,10 @@ export default function AdminLayout() {
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => handleApproveTopup(t.id, false)}
+                                onClick={() => {
+                                  setRejectTopupModal(t);
+                                  setRejectReasonInput('');
+                                }}
                                 className="min-h-[36px] flex-1 rounded-btn border border-rose-300 px-3 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50 sm:flex-none dark:border-rose-800 dark:text-rose-300"
                               >
                                 Từ chối
@@ -2159,7 +2196,14 @@ export default function AdminLayout() {
                           ID: {c.id} · Mở {c.booksCount} full · {c.chapVipCount} chương · {c.purchasesCount} giao dịch mua
                         </div>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCustomerPurchases(c)}
+                          className="truncate rounded-tag border border-rimuru-400 bg-rimuru-50 px-1.5 py-1 text-center text-[10px] font-bold text-rimuru-700 hover:bg-rimuru-100 dark:border-rimuru-700 dark:bg-rimuru-800/70 dark:text-rimuru-200"
+                        >
+                          Đã mua
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -2268,6 +2312,7 @@ export default function AdminLayout() {
                   { key: 'header', label: 'Logo đầu trang', val: headerLogo, set: setHeaderLogo },
                   { key: 'login', label: 'Logo khung đăng nhập', val: loginLogo, set: setLoginLogo },
                   { key: 'footer', label: 'Logo chân trang', val: footerLogo, set: setFooterLogo },
+                  { key: 'appIcon', label: 'Icon App màn hình chính (PWA)', val: appIcon, set: setAppIcon },
                 ].map((item) => (
                   <div key={item.key} className="space-y-1.5 rounded-btn border border-rimuru-200 bg-white p-2.5 dark:border-rimuru-700 dark:bg-rimuru-900">
                     <div className="flex items-center justify-between">
@@ -2644,6 +2689,187 @@ export default function AdminLayout() {
               >
                 Xác nhận xóa
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rejectTopupModal && (
+        <div
+          className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setRejectTopupModal(null)}
+        >
+          <div
+            className="animate-rm-modal w-full max-w-md space-y-3 rounded-card border border-rose-300 bg-white p-5 text-xs shadow-xl dark:border-rose-800 dark:bg-rimuru-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-extrabold text-rose-600 dark:text-rose-400">
+              Từ chối đơn nạp · {Number(rejectTopupModal.amount || 0).toLocaleString('vi-VN')}đ
+            </div>
+            <p className="opacity-80">
+              Khách: <b>{rejectTopupModal.customerName || rejectTopupModal.customerId}</b>
+              {rejectTopupModal.customerId ? ` (${rejectTopupModal.customerId})` : ''}
+            </p>
+            <div>
+              <FieldLabel>Lý do từ chối (gửi vào thông báo cho khách)</FieldLabel>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={rejectReasonInput}
+                onChange={(e) => setRejectReasonInput(e.target.value)}
+                placeholder="Nhập lý do từ chối (ví dụ: Chưa nhận được tiền chuyển khoản)..."
+                className={INPUT_CLS}
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Chưa nhận được tiền chuyển khoản',
+                'Sai số tiền hoặc nội dung chuyển khoản',
+                'Ảnh biên lai bị mờ hoặc thiếu thông tin',
+              ].map((presetText) => (
+                <button
+                  key={presetText}
+                  type="button"
+                  onClick={() => setRejectReasonInput(presetText)}
+                  className="rounded-tag border border-rimuru-200 bg-rimuru-50 px-2 py-1 text-[10px] font-semibold hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-800"
+                >
+                  {presetText}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRejectTopupModal(null)}
+                className="rounded-btn border border-rimuru-200 px-3 py-2 font-semibold dark:border-rimuru-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const targetId = rejectTopupModal.id;
+                  const reasonText = rejectReasonInput.trim();
+                  setRejectTopupModal(null);
+                  await handleApproveTopup(targetId, false, reasonText);
+                }}
+                className="rounded-btn bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                Xác nhận từ chối
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewingPurchases && (
+        <div
+          className="animate-rm-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5"
+          onClick={() => setViewingPurchases(null)}
+        >
+          <div
+            className="animate-rm-modal flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs shadow-2xl dark:border-rimuru-700 dark:bg-rimuru-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-rimuru-200 px-4 py-3 dark:border-rimuru-800">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-extrabold text-rimuru-700 dark:text-rimuru-200">
+                  Lịch sử mua & VIP · {viewingPurchases.customer?.name}
+                </div>
+                <div className="truncate text-[11px] opacity-65">ID: {viewingPurchases.customer?.id}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingPurchases(null)}
+                className="rounded-btn border border-rimuru-200 px-2.5 py-1 font-bold dark:border-rimuru-700"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+              {viewingPurchases.loading ? (
+                <div className="py-10 text-center opacity-70">Đang tải danh sách truyện & chương đã mua...</div>
+              ) : viewingPurchases.error ? (
+                <div className="rounded-btn bg-rose-50 p-3 font-semibold text-rose-600 dark:bg-rose-950/40 dark:text-rose-300">
+                  {viewingPurchases.error}
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="font-extrabold text-rimuru-700 dark:text-rimuru-300">
+                      Truyện Full đã mở · {viewingPurchases.data?.fullBooks?.length || 0}
+                    </div>
+                    {(viewingPurchases.data?.fullBooks || []).length === 0 ? (
+                      <div className="opacity-65">Chưa mở truyện Full nào.</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewingPurchases.data.fullBooks.map((b) => (
+                          <span
+                            key={b.storyId}
+                            className="rounded-tag border border-rimuru-200 bg-rimuru-50 px-2 py-1 text-[11px] font-bold dark:border-rimuru-700 dark:bg-rimuru-800"
+                          >
+                            {b.title}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="font-extrabold text-rimuru-700 dark:text-rimuru-300">
+                      Chương lẻ VIP đã mở
+                    </div>
+                    {(viewingPurchases.data?.chapterVips || []).length === 0 ? (
+                      <div className="opacity-65">Chưa mở chương lẻ VIP nào.</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {viewingPurchases.data.chapterVips.map((item) => (
+                          <div
+                            key={item.storyId}
+                            className="rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-2 dark:border-rimuru-800 dark:bg-rimuru-800/40"
+                          >
+                            <div className="font-bold">{item.title}</div>
+                            <div className="mt-0.5 text-[11px] opacity-80">
+                              {item.chapterIds.length} chương: {item.chapterIds.join(', ')}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="font-extrabold text-rimuru-700 dark:text-rimuru-300">
+                      Giao dịch mua · {viewingPurchases.data?.purchases?.length || 0}
+                    </div>
+                    {(viewingPurchases.data?.purchases || []).length === 0 ? (
+                      <div className="opacity-65">Chưa có lịch sử giao dịch mua.</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {viewingPurchases.data.purchases.map((p) => (
+                          <div
+                            key={p.id}
+                            className="flex items-center justify-between gap-2 rounded-btn border border-rimuru-200 bg-white px-2.5 py-2 dark:border-rimuru-800 dark:bg-rimuru-900"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-bold">{p.title || p.storyId}</div>
+                              <div className="truncate text-[10px] opacity-70">
+                                {p.type === 'full' ? 'Mua trọn bộ' : `Chương ${p.chapterId}${p.chapterTitle ? ` · ${p.chapterTitle}` : ''}`}
+                                {p.createdAt > 0 ? ` · ${new Date(p.createdAt).toLocaleString('vi-VN')}` : ''}
+                              </div>
+                            </div>
+                            <strong className="shrink-0 text-rimuru-600 dark:text-rimuru-300">
+                              {p.price > 0 ? `${p.price.toLocaleString('vi-VN')}đ` : 'VIP'}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

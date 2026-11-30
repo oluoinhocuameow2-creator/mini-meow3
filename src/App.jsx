@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { animate, spring, stagger } from 'animejs';
+import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { animate, cubicBezier, spring, stagger } from 'animejs';
+import { SmoothCollapse, SmoothHeight } from './components/SmoothMotion';
 import {
   ArrowLeft,
   Bell,
@@ -92,7 +93,7 @@ const EditorStudioPage = lazy(() => import('./pages/editor/EditorStudioPage'));
 const DEMO_GENRES = ['Ngôn tình', 'Cổ đại', 'Hiện đại', 'Xuyên không', 'Huyền huyễn', 'Ngọt sủng'];
 const DEMO_AUTHORS = ['Meow Edit', 'Linh Lam', 'Tiểu Bạch'];
 
-function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], recentChapters = [], headerLogo = '', assetsReady = true }) {
+function TopBar({ menuOpen = false, onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], recentChapters = [], headerLogo = '', assetsReady = true }) {
   const { dark, toggleTheme } = useTheme();
   const { customer, balance, logout } = useAuth();
   const [popover, setPopover] = useState('');
@@ -711,20 +712,26 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
             : 'pointer-events-none bg-transparent opacity-0 backdrop-blur-0'
         }`}
       />
-      <header className="sticky top-0 z-30 w-full border-b border-rimuru-200 bg-white/95 shadow-sm backdrop-blur dark:border-rimuru-700 dark:bg-rimuru-900/95">
-        <div className="flex w-full items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-5 sm:py-2.5 lg:px-8">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+      {(popover === 'chat' || popover === 'notify') && (
+        <div
+          onClick={() => setPopover('')}
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] transition-opacity sm:hidden"
+        />
+      )}
+      <header className="sticky top-0 z-50 w-full border-b border-rimuru-200 bg-white/95 shadow-sm backdrop-blur dark:border-rimuru-700 dark:bg-rimuru-900/95">
+        <div className="flex w-full items-center justify-between gap-2 px-3 py-2 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={onOpenMenu}
-              aria-label="Mở menu"
-              className="shrink-0 rounded-btn border border-rimuru-200 bg-rimuru-50 p-1.5 hover:border-rimuru-500 sm:p-2 dark:border-rimuru-700 dark:bg-rimuru-800/70"
+              aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
-              <Menu className="h-4 w-4" strokeWidth={1.9} />
+              {menuOpen ? <X className="h-4 w-4" strokeWidth={1.9} /> : <Menu className="h-4 w-4" strokeWidth={1.9} />}
             </button>
 
             <Link to="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <div className="h-7 w-7 overflow-hidden rounded-btn border border-rimuru-300 bg-rimuru-100 sm:h-8 sm:w-8 dark:border-rimuru-700 dark:bg-rimuru-800">
+              <div className="hidden h-7 w-7 overflow-hidden rounded-btn border border-rimuru-300 bg-rimuru-100 sm:block sm:h-8 sm:w-8 dark:border-rimuru-700 dark:bg-rimuru-800">
                 {(assetsReady || headerLogo) && (
                   <img src={headerLogo || DEFAULT_SITE_LOGO} alt="Mini Meow" className="h-full w-full object-cover" />
                 )}
@@ -762,7 +769,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               className="w-full bg-transparent text-xs outline-none"
             />
             <div
-              className={`absolute left-0 right-0 top-full z-40 mt-2 origin-top overflow-hidden rounded-[14px] border border-rimuru-200/90 bg-white/95 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-rimuru-700/90 dark:bg-rimuru-900/95 ${
+              className={`absolute left-0 right-0 top-full z-[55] mt-2 origin-top overflow-hidden rounded-[14px] border border-rimuru-200/90 bg-white/95 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-rimuru-700/90 dark:bg-rimuru-900/95 ${
                 searchFocused && searchQuery
                   ? 'pointer-events-auto max-h-80 translate-y-0 scale-y-100 opacity-100'
                   : 'pointer-events-none max-h-0 -translate-y-2 scale-y-95 opacity-0'
@@ -803,7 +810,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 setMobileSearchOpen((v) => !v);
               }}
               aria-label="Tìm kiếm truyện"
-              className={`rounded-btn border p-1.5 hover:border-rimuru-500 md:hidden ${
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-btn border hover:border-rimuru-500 md:hidden ${
                 mobileSearchOpen
                   ? 'border-rimuru-500 bg-rimuru-500 text-white'
                   : 'border-rimuru-200 bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/60'
@@ -817,7 +824,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 type="button"
                 onClick={() => setPopover((p) => (p === 'chat' ? '' : 'chat'))}
                 aria-label="Khung chat"
-                className="relative rounded-btn border border-rimuru-200 bg-rimuru-50 p-2 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
+                className="relative grid h-9 w-9 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
               >
                 <MessageCircle key={popover === 'chat' ? 'chat-on' : 'chat-off'} className={`h-4 w-4 ${popover === 'chat' ? 'animate-rm-ico-pop' : ''}`} strokeWidth={1.9} />
                 {unreadChat > 0 && (
@@ -830,7 +837,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               <div
                 onMouseEnter={clearHoverCloseTimer}
                 onMouseLeave={popover === 'chat' ? scheduleHoverClose : undefined}
-                className={`fixed left-3 right-3 top-14 z-40 rounded-card border border-rimuru-200 bg-white p-3.5 text-left shadow-lg transition-all duration-200 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 dark:border-rimuru-800 dark:bg-rimuru-900 ${
+                className={`fixed left-3 right-3 top-14 z-[55] rounded-card border border-rimuru-200 bg-white p-3.5 text-left shadow-lg transition-all duration-200 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 dark:border-rimuru-800 dark:bg-rimuru-900 ${
                   popover === 'chat' ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none -translate-y-1 opacity-0'
                 }`}
               >
@@ -879,8 +886,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                         </>
                       )}
                     </div>
-                    {canManageChat && showAddRoom && (
-                      <div className="flex gap-1.5">
+                    <SmoothCollapse open={Boolean(canManageChat && showAddRoom)}>
+                      <div className="flex gap-1.5 pt-1">
                         <input
                           value={newRoomName}
                           onChange={(e) => setNewRoomName(e.target.value)}
@@ -897,9 +904,11 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                           Tạo
                         </button>
                       </div>
-                    )}
+                    </SmoothCollapse>
                   </div>
                 )}
+
+                <SmoothHeight duration={320}>
 
                 {(() => {
                   const pinnedList = roomMessages.filter((m) => m.pinned);
@@ -1152,6 +1161,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                     </button>
                   </div>
                 )}
+                </SmoothHeight>
               </div>
             </div>
 
@@ -1160,7 +1170,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 type="button"
                 onClick={() => setPopover((p) => (p === 'notify' ? '' : 'notify'))}
                 aria-label="Thông báo"
-                className="relative rounded-btn border border-rimuru-200 bg-rimuru-50 p-2 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
+                className="relative grid h-9 w-9 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/60"
               >
                 <Bell key={popover === 'notify' ? 'bell-on' : 'bell-off'} className={`h-4 w-4 ${popover === 'notify' ? 'animate-rm-bell' : ''}`} strokeWidth={1.9} />
                 {unreadMailCount > 0 && (
@@ -1173,7 +1183,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               <div
                 onMouseEnter={clearHoverCloseTimer}
                 onMouseLeave={popover === 'notify' ? scheduleHoverClose : undefined}
-                className={`fixed left-3 right-3 top-14 z-40 rounded-card border border-rimuru-200 bg-white p-3.5 text-left shadow-lg transition-all duration-200 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 dark:border-rimuru-800 dark:bg-rimuru-900 ${
+                className={`fixed left-3 right-3 top-14 z-[55] rounded-card border border-rimuru-200 bg-white p-3.5 text-left shadow-lg transition-all duration-200 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 dark:border-rimuru-800 dark:bg-rimuru-900 ${
                   popover === 'notify' ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none -translate-y-1 opacity-0'
                 }`}
               >
@@ -1207,9 +1217,9 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
 
                 <div className="my-2.5 grid grid-cols-4 gap-1 text-[11px]">
                   {[
-                    { id: 'personal', label: unreadPersonalCount > 0 ? `Cá nhân (${unreadPersonalCount})` : 'Cá nhân' },
                     { id: 'all', label: 'Chung' },
                     { id: 'followed', label: 'Theo dõi' },
+                    { id: 'personal', label: unreadPersonalCount > 0 ? `Cá nhân (${unreadPersonalCount})` : 'Cá nhân' },
                     { id: 'bought', label: 'Đã mua' },
                   ].map((t) => (
                     <button
@@ -1227,7 +1237,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                   ))}
                 </div>
 
-                <div className="max-h-72 space-y-2 overflow-y-auto pb-1.5 pr-0.5 text-[11px]">
+                <SmoothHeight duration={320}>
+                  <div key={mailTab} className="animate-rm-tab max-h-72 space-y-2 overflow-y-auto pb-1.5 pr-0.5 text-[11px]">
                   {mailTab === 'personal' ? (
                     !customer?.id ? (
                       <div className="py-6 text-center opacity-70">
@@ -1291,7 +1302,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                       </Link>
                     ))
                   )}
-                </div>
+                  </div>
+                </SmoothHeight>
 
                 <div className="mt-3 grid grid-cols-2 gap-2 border-t border-rimuru-200 pt-2.5 text-[11px] dark:border-rimuru-800">
                   <button
@@ -1316,7 +1328,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               type="button"
               onClick={toggleTheme}
               aria-label="Đổi sáng tối"
-              className="shrink-0 rounded-btn border border-rimuru-200 bg-rimuru-50 p-1.5 hover:border-rimuru-500 sm:p-2 dark:border-rimuru-700 dark:bg-rimuru-800/70"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
               {dark ? (
                 <Sun key="sun" className="h-4 w-4 animate-rm-ico-pop" strokeWidth={1.9} />
@@ -1328,7 +1340,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
             {userAccess?.isEditor && (
               <Link
                 to="/editor"
-                className="hidden shrink-0 rounded-btn border border-rimuru-300 bg-rimuru-100/80 px-2.5 py-2 text-rimuru-700 hover:border-rimuru-500 sm:inline-flex dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
+                className="hidden h-9 shrink-0 items-center rounded-btn border border-rimuru-300 bg-rimuru-100/80 px-2.5 text-rimuru-700 hover:border-rimuru-500 sm:inline-flex dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
               >
                 Đăng truyện
               </Link>
@@ -1336,7 +1348,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
 
             <Link
               to="/admin"
-              className="hidden shrink-0 rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-2 hover:border-rimuru-500 sm:inline-flex dark:border-rimuru-700 dark:bg-rimuru-800/70"
+              className="hidden h-9 shrink-0 items-center rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 hover:border-rimuru-500 sm:inline-flex dark:border-rimuru-700 dark:bg-rimuru-800/70"
             >
               Quản trị
             </Link>
@@ -1345,7 +1357,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
               <div className="flex shrink-0 items-center gap-1">
                 <Link
                   to="/profile"
-                  className="flex items-center gap-1.5 rounded-btn bg-rimuru-500 px-2 py-1.5 text-white hover:bg-rimuru-600 sm:px-2.5 sm:py-2"
+                  className="flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-btn bg-rimuru-500 px-2 text-white hover:bg-rimuru-600 sm:px-2.5"
                 >
                   <User className="h-4 w-4" strokeWidth={1.9} />
                   <span className="hidden max-w-[120px] truncate sm:inline">{customer.name}</span>
@@ -1356,7 +1368,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                 type="button"
                 onClick={onOpenAuth}
                 aria-label="Tài khoản"
-                className="flex shrink-0 items-center gap-1.5 rounded-btn bg-rimuru-500 px-2 py-1.5 text-white hover:bg-rimuru-600 sm:px-2.5 sm:py-2"
+                className="flex h-9 min-w-[36px] shrink-0 items-center justify-center gap-1.5 rounded-btn bg-rimuru-500 px-2 text-white hover:bg-rimuru-600 sm:px-2.5"
               >
                 <User className="h-4 w-4" strokeWidth={1.9} />
                 <span className="hidden sm:inline">Đăng nhập</span>
@@ -1480,7 +1492,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
 
   return (
     <div
-      className={`fixed inset-0 z-50 transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[60] transition-opacity duration-300 ${
         open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
       }`}
     >
@@ -1752,8 +1764,8 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '', as
     setErr('');
     setBusy(true);
     try {
-      await loginWithGoogle();
-      onClose();
+      const user = await loginWithGoogle();
+      if (user) onClose();
     } catch (e) {
       setErr(e.message || 'Đăng nhập Google thất bại');
     } finally {
@@ -2327,35 +2339,36 @@ function BackToTopButton() {
   const [showTop, setShowTop] = useState(false);
   const [showBottom, setShowBottom] = useState(false);
 
-  const isHome = location.pathname === '/';
-
   useEffect(() => {
-    if (!isHome) return undefined;
     const onScroll = () => {
       const y = window.scrollY;
       const docH = document.documentElement.scrollHeight;
       const winH = window.innerHeight;
-      setShowTop(y > 280);
-      setShowBottom(docH - winH > 320 && y + winH < docH - 180);
+      setShowTop(y > 240);
+      setShowBottom(docH - winH > 260 && y + winH < docH - 140);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && document.body) {
+      ro = new ResizeObserver(onScroll);
+      ro.observe(document.body);
+    }
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
+      ro?.disconnect();
     };
-  }, [isHome, location.pathname]);
+  }, [location.pathname]);
 
-  if (!isHome) return null;
-
-  const posClass = 'bottom-3 right-3 sm:bottom-4 sm:right-4';
+  const posClass = 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 sm:bottom-4 sm:right-4';
 
   const btnCls =
-    'grid h-10 w-10 place-items-center rounded-full border border-rimuru-200 bg-white/95 text-rimuru-600 shadow-md backdrop-blur transition-all duration-200 hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white dark:border-rimuru-800 dark:bg-rimuru-900/95 dark:text-rimuru-300';
+    'grid h-9 w-9 place-items-center rounded-full border border-rimuru-200 bg-white/95 text-rimuru-600 shadow-md backdrop-blur transition-all duration-200 hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white sm:h-10 sm:w-10 dark:border-rimuru-800 dark:bg-rimuru-900/95 dark:text-rimuru-300';
 
   return (
-    <div className={`fixed ${posClass} z-10 flex flex-col gap-1.5`}>
+    <div className={`fixed ${posClass} z-30 flex flex-col gap-1.5`}>
       <button
         type="button"
         aria-label="Lên đầu trang"
@@ -2595,7 +2608,7 @@ function CheckinFloatingButton({ onOpen, claimedToday }) {
       onClick={onOpen}
       title="Điểm danh mỗi ngày"
       aria-label="Mở Góc quà Meow"
-      className="fixed bottom-14 right-3 z-40 flex h-12 w-12 items-center justify-center rounded-full border-[3px] border-white bg-gradient-to-br from-rimuru-300 via-rimuru-500 to-rimuru-600 shadow-lg transition-transform hover:scale-105 sm:bottom-16 sm:right-4 sm:h-14 sm:w-14"
+      className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-3 z-40 flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-white bg-gradient-to-br from-rimuru-300 via-rimuru-500 to-rimuru-600 shadow-lg transition-transform hover:scale-105 sm:bottom-[104px] sm:right-4 sm:h-12 sm:w-12"
     >
       <span
         role="button"
@@ -3214,25 +3227,61 @@ function SimpleModal({ open, title, headerIcon = null, onClose, children }) {
   );
 }
 
+function getRouteTransitionMeta(pathname) {
+  const path = String(pathname || '/');
+  if (path === '/') return { depth: 0, chapNum: null };
+  if (path.startsWith('/read/')) {
+    const seg = path.split('/').pop() || '';
+    const m = seg.match(/\d+(?:\.\d+)?/);
+    return { depth: 3, chapNum: m ? Number(m[0]) : null };
+  }
+  if (path.startsWith('/story/')) return { depth: 2, chapNum: null };
+  return { depth: 1, chapNum: null };
+}
+
 function AnimatedRoutes({ onOpenGame, onOpenAuth, stories = [], recentChapters = [] }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const navType = useNavigationType();
   const containerRef = useRef(null);
+  const prevPathRef = useRef(location.pathname);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = location.pathname;
+    if (!el || prevPath === location.pathname) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const prevMeta = getRouteTransitionMeta(prevPath);
+    const curMeta = getRouteTransitionMeta(location.pathname);
+    let dir = 1;
+    if (navType === 'POP') {
+      dir = -1;
+    } else if (curMeta.depth > prevMeta.depth) {
+      dir = 1;
+    } else if (curMeta.depth < prevMeta.depth) {
+      dir = -1;
+    } else if (
+      curMeta.depth === 3 &&
+      prevMeta.depth === 3 &&
+      Number.isFinite(curMeta.chapNum) &&
+      Number.isFinite(prevMeta.chapNum)
+    ) {
+      dir = curMeta.chapNum >= prevMeta.chapNum ? 1 : -1;
+    }
+
     animate(el, {
-      opacity: [0.65, 1],
-      translateY: [4, 0],
-      duration: 150,
-      ease: 'outQuad',
+      opacity: [0.15, 1],
+      translateX: [dir * 52, 0],
+      duration: 420,
+      ease: cubicBezier(0.16, 1, 0.3, 1),
       onComplete: () => {
         el.style.removeProperty('transform');
+        el.style.removeProperty('opacity');
       },
     });
-  }, [location.pathname]);
+  }, [location.pathname, navType]);
 
   useEffect(() => {
     const cleanRoute = location.pathname.replace(/^\/+|\/+$/g, '');
@@ -3449,9 +3498,10 @@ function AppShell() {
           className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center"
         />
       )}
-      <div className="relative z-10">
+      <div className="relative">
         <TopBar
-          onOpenMenu={() => setMenuOpen(true)}
+          menuOpen={menuOpen}
+          onOpenMenu={() => setMenuOpen((v) => !v)}
           onOpenAuth={() => setAuthOpen(true)}
           announcements={announcements}
           chatRooms={chatRooms}
@@ -3462,7 +3512,7 @@ function AppShell() {
           assetsReady={assetsReady}
         />
 
-        <main className="mx-auto w-full max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-4 lg:px-8">
+        <main className="relative z-10 mx-auto w-full max-w-[1380px] px-3 py-3 pb-20 sm:px-5 sm:py-4 sm:pb-16 lg:px-8">
           <AnimatedRoutes
             onOpenGame={() => setGameOpen(true)}
             onOpenAuth={() => setAuthOpen(true)}

@@ -366,6 +366,7 @@ async function purgeSiteIconCache() {
   await Promise.all([
     cache.delete(new Request('https://edge-cache.local/api/public/site-icon-v1', { method: 'GET' })).catch(() => {}),
     cache.delete(new Request('https://edge-cache.local/api/public/site-icon-v1?type=login', { method: 'GET' })).catch(() => {}),
+    cache.delete(new Request('https://edge-cache.local/api/public/site-icon-v1?type=app', { method: 'GET' })).catch(() => {}),
   ]);
 }
 
@@ -801,6 +802,35 @@ export default {
         }
 
         let userData = foundId ? await fbGet(env, `/customers/${encodeURIComponent(foundId)}`).catch(() => null) : null;
+        if (!userData && cleanEmail) {
+          const allCust = await fbGet(env, '/customers').catch(() => ({}));
+          const normTargetMail = normalizeEmail(cleanEmail);
+          for (const [k, v] of Object.entries(allCust || {})) {
+            if (!v || typeof v !== 'object') continue;
+            const otherMail = String(v.email || v.mail || v.gmail || '').trim().toLowerCase();
+            if (otherMail && (otherMail === cleanEmail || normalizeEmail(otherMail) === normTargetMail)) {
+              foundId = String(k);
+              userData = v;
+              break;
+            }
+          }
+        }
+
+        if (userData && foundId) {
+          await Promise.all([
+            uidKey
+              ? fbPut(env, `/customerGoogleUidIndex/${uidKey}`, { id: foundId, updatedAt: Date.now() }).catch(() => {})
+              : Promise.resolve(),
+            mailIdxKey
+              ? fbPut(env, `/customerEmailIndex/${mailIdxKey}`, {
+                  id: foundId,
+                  email: cleanEmail,
+                  updatedAt: Date.now(),
+                }).catch(() => {})
+              : Promise.resolve(),
+          ]);
+        }
+
         if (!userData) {
           foundId = `Meow${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
           const name = String(displayName || cleanEmail.split('@')[0] || 'Meow').trim().slice(0, 45);
@@ -1091,24 +1121,30 @@ export default {
           return json({ error: 'Gmail chưa đúng định dạng (@gmail.com).' }, 400);
         }
 
+        const normOldName = oldName.normalize('NFKC').toLocaleLowerCase('vi').replace(/\s+/g, ' ');
         const normNewName = newName.normalize('NFKC').toLocaleLowerCase('vi').replace(/\s+/g, ' ');
         const normNewMail = newMail ? normalizeEmail(newMail) : '';
+        const shouldCheckMailDup = Boolean(!oldMail && newMail);
         for (const [k, v] of Object.entries(allCustomers || {})) {
           if (String(k) === oldId || !v || typeof v !== 'object') continue;
           if (newId !== oldId && String(k) === newId) {
             return json({ error: 'ID mới đã có người sử dụng.' }, 400);
           }
-          const otherName = String(v.displayName || v.name || v.customerName || v.tenKhach || '')
-            .trim()
-            .normalize('NFKC')
-            .toLocaleLowerCase('vi')
-            .replace(/\s+/g, ' ');
-          if (otherName === normNewName) {
-            return json({ error: 'Tên hiển thị này đã được tài khoản khác sử dụng.' }, 400);
+          if (normNewName !== normOldName) {
+            const otherName = String(v.displayName || v.name || v.customerName || v.tenKhach || '')
+              .trim()
+              .normalize('NFKC')
+              .toLocaleLowerCase('vi')
+              .replace(/\s+/g, ' ');
+            if (otherName === normNewName) {
+              return json({ error: 'Tên hiển thị này đã được tài khoản khác sử dụng.' }, 400);
+            }
           }
-          const otherMail = String(v.email || v.mail || v.gmail || '').trim().toLowerCase();
-          if (newMail && otherMail && (otherMail === newMail || normalizeEmail(otherMail) === normNewMail)) {
-            return json({ error: 'Gmail này đã được tài khoản khác sử dụng.' }, 400);
+          if (shouldCheckMailDup) {
+            const otherMail = String(v.email || v.mail || v.gmail || '').trim().toLowerCase();
+            if (otherMail && (otherMail === newMail || normalizeEmail(otherMail) === normNewMail)) {
+              return json({ error: 'Gmail này đã được tài khoản khác sử dụng.' }, 400);
+            }
           }
         }
 
@@ -2032,7 +2068,7 @@ export default {
 
       if (path === '/api/admin/topup/approve' && request.method === 'POST') {
         if (!(await isAuthorized(request, env))) return json({ error: 'Unauthorized' }, 401);
-        const { requestId, approve } = await request.json().catch(() => ({}));
+        const { requestId, approve, reason } = await request.json().catch(() => ({}));
         const rid = String(requestId || '').trim();
         if (!rid) return json({ error: 'Thiếu mã yêu cầu nạp tiền' }, 400);
 
@@ -2080,21 +2116,27 @@ export default {
           return json({ ok: true, status: 'approved', balance: newBal, customerId: cid, amount });
         }
 
+        const rejectReason = String(reason || '').trim().slice(0, 300);
+        const rejectPatch = {
+          status: 'rejected',
+          reviewedAt: Date.now(),
+        };
+        if (rejectReason) rejectPatch.rejectReason = rejectReason;
+
         await Promise.all([
-          fbPatch(env, `/meowTopupRequests/${encodeURIComponent(rid)}`, {
-            status: 'rejected',
-            reviewedAt: Date.now(),
-          }),
+          fbPatch(env, `/meowTopupRequests/${encodeURIComponent(rid)}`, rejectPatch),
           reqData.customerId
             ? pushUserNotification(env, reqData.customerId, {
                 type: 'topup_rejected',
                 title: 'Yêu cầu nạp tiền bị từ chối',
-                body: `Yêu cầu nạp ${Number(reqData.amount || 0).toLocaleString('vi-VN')}đ chưa được duyệt. Vui lòng kiểm tra lại biên lai.`,
+                body: rejectReason
+                  ? `Yêu cầu nạp ${Number(reqData.amount || 0).toLocaleString('vi-VN')}đ bị từ chối. Lý do: ${rejectReason}`
+                  : `Yêu cầu nạp ${Number(reqData.amount || 0).toLocaleString('vi-VN')}đ chưa được duyệt. Vui lòng kiểm tra lại biên lai.`,
                 url: '/wallet?tab=topup',
               })
             : Promise.resolve(),
         ]);
-        return json({ ok: true, status: 'rejected' });
+        return json({ ok: true, status: 'rejected', rejectReason });
       }
 
       if (path === '/api/admin/story/save' && request.method === 'POST') {
@@ -2657,7 +2699,7 @@ export default {
 
         if (body.assets && typeof body.assets === 'object') {
           const cleanAssets = {};
-          for (const k of ['header', 'login', 'footer']) {
+          for (const k of ['header', 'login', 'footer', 'appIcon']) {
             if (typeof body.assets[k] === 'string') {
               const v = body.assets[k].trim();
               if (!isValidWebpOrUrl(v)) {
@@ -2835,7 +2877,15 @@ export default {
           }
         }
 
-        return json({ ok: true, chapter: ch });
+        return json({
+          ok: true,
+          chapter: {
+            ...ch,
+            views: Number(ch.views || 0) || 0,
+            wordCount: Number(ch.wordCount || ch.words || ch.word_count || 0) || 0,
+            updatedAt: Number(ch.updatedAt || ch.createdAt || 0) || 0,
+          },
+        });
       }
 
       if (path === '/api/admin/dashboard' && request.method === 'GET') {
@@ -2913,13 +2963,81 @@ export default {
         });
       }
 
+      if (path === '/api/admin/customer/purchases' && request.method === 'GET') {
+        if (!(await isAuthorized(request, env))) return json({ error: 'Unauthorized' }, 401);
+        const cid = String(url.searchParams.get('customerId') || '').trim();
+        if (!cid) return json({ error: 'Thiếu customerId' }, 400);
+        const safeCid = encodeURIComponent(cid);
+        const [booksRaw, chapVipRaw, purchasesRaw, catalogRaw] = await Promise.all([
+          fbGet(env, `/customers/${safeCid}/books`).catch(() => ({})),
+          fbGet(env, `/customers/${safeCid}/chapterVip`).catch(() => ({})),
+          fbGet(env, `/meowPurchases/${safeCid}`).catch(() => ({})),
+          fbGet(env, '/storyCatalog').catch(() => ({})),
+        ]);
+
+        const storyTitleMap = {};
+        Object.entries(catalogRaw || {}).forEach(([sid, val]) => {
+          const info = val?.info && typeof val.info === 'object' ? val.info : val || {};
+          storyTitleMap[sid] = String(info.title || info.name || sid);
+        });
+
+        const fullBooks = Object.entries(booksRaw || {})
+          .filter(([, v]) => Boolean(v))
+          .map(([sid]) => ({
+            storyId: sid,
+            title: storyTitleMap[sid] || sid,
+          }));
+
+        const chapterVips = Object.entries(chapVipRaw || {})
+          .map(([sid, chMap]) => {
+            const chapterIds = Object.entries(chMap || {})
+              .filter(([, v]) => Boolean(v))
+              .map(([chId]) => chId)
+              .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            return {
+              storyId: sid,
+              title: storyTitleMap[sid] || sid,
+              chapterIds,
+            };
+          })
+          .filter((x) => x.chapterIds.length > 0);
+
+        const purchases = Object.entries(purchasesRaw || {})
+          .map(([id, v]) => ({
+            id,
+            storyId: String(v?.storyId || ''),
+            title: String(v?.title || storyTitleMap[v?.storyId] || v?.storyId || ''),
+            chapterId: String(v?.chapterId || ''),
+            chapterTitle: String(v?.chapterTitle || ''),
+            type: String(v?.type || (v?.chapterId ? 'chapter' : 'full')),
+            price: Number(v?.price ?? v?.amount ?? 0) || 0,
+            createdAt: Number(v?.createdAt || 0) || 0,
+            source: String(v?.source || ''),
+          }))
+          .sort((a, b) => b.createdAt - a.createdAt);
+
+        return json({
+          ok: true,
+          customerId: cid,
+          fullBooks,
+          chapterVips,
+          purchases,
+        });
+      }
+
       if (path === '/api/public/site-icon' && request.method === 'GET') {
-        const iconType = url.searchParams.get('type') === 'login' ? 'login' : 'header';
+        const typeParam = url.searchParams.get('type');
+        const iconType = typeParam === 'app' ? 'app' : typeParam === 'login' ? 'login' : 'header';
         const assets = await fbGet(env, '/miniMeowAdminConfig/assets').catch(() => ({}));
         const chosen = String(
-          (iconType === 'login' ? assets?.login : assets?.header) ||
+          (iconType === 'app'
+            ? assets?.appIcon
+            : iconType === 'login'
+              ? assets?.login
+              : assets?.header) ||
             assets?.header ||
             assets?.login ||
+            assets?.appIcon ||
             DEFAULT_SITE_LOGO_URL
         ).trim();
 
