@@ -50,7 +50,7 @@ import {
 } from './contexts/WebSettingsContext';
 import { compressImageToWebp, registerR2ConfirmHandler, uploadWebpToStorage } from './utils/imageWebp';
 import MusicPlayer from './components/MusicPlayer';
-import MeowGameModal from './components/MeowGameModal';
+const MeowGameModal = lazy(() => import('./components/MeowGameModal'));
 import TurnstileBox, { useTurnstileConfig } from './components/TurnstileBox';
 import HomePage from './pages/reader/HomePage';
 import { canSeeAuthor, clearStoryCache, fetchCommunityMeta, fetchCustomerAccess, fetchHomeData, fetchWealthRanking, getCachedSiteAssets, getCachedSync } from './services/storyService';
@@ -2218,7 +2218,7 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '', as
                     {showInputId ? 'Ẩn' : 'Hiện'}
                   </button>
                 </div>
-                <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />
+                {open && <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />}
                 <button type="button" disabled={busy || (turnstileCfg.enabled && !tsToken)} onClick={handleLogin} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
                   {busy ? 'Đang kiểm tra...' : 'Đăng nhập'}
                 </button>
@@ -2291,7 +2291,7 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '', as
                 <p className="text-[10px] leading-snug opacity-70">
                   Ví dụ ID hợp lệ: <b>Meow@1234</b> (tối thiểu 8 ký tự, có chữ hoa, thường, số và ký tự đặc biệt; không dấu cách).
                 </p>
-                <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />
+                {open && <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="pt-1" />}
                 <button type="button" disabled={busy || (turnstileCfg.enabled && !tsToken)} onClick={handleRegister} className="w-full rounded-btn bg-rimuru-500 py-2 font-semibold text-white hover:bg-rimuru-600 disabled:opacity-50">
                   {busy ? 'Đang tạo...' : 'Tạo tài khoản'}
                 </button>
@@ -3499,7 +3499,11 @@ function AppShell() {
       />
       <RankingModal open={rankingOpen} onClose={() => setRankingOpen(false)} topStories={topStories} />
       <CheckinModal open={checkinOpen} onClose={() => setCheckinOpen(false)} onClaimed={() => setClaimedToday(true)} />
-      <MeowGameModal open={gameOpen} onClose={() => setGameOpen(false)} />
+      {gameOpen && (
+        <Suspense fallback={null}>
+          <MeowGameModal open={gameOpen} onClose={() => setGameOpen(false)} />
+        </Suspense>
+      )}
       <CheckinFloatingButton onOpen={() => setCheckinOpen(true)} claimedToday={claimedToday} />
       <BackToTopButton hasCheckin={!claimedToday} />
       <WebSettingsModal

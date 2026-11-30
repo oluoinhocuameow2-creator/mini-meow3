@@ -290,6 +290,9 @@ export default function HomePage({ onOpenGame }) {
                 const desc = rawSummary || 'Một câu chuyện nhỏ đang chờ nàng khám phá.';
                 const authorName = fullStory?.author || b.author || '';
                 const authorUnlocked = canSeeAuthor(authorName, stories, userAccess);
+                const activeSlideIdx = bannerList.length > 0 ? slide % bannerList.length : 0;
+                const nextSlideIdx = bannerList.length > 1 ? (activeSlideIdx + 1) % bannerList.length : -1;
+                const shouldRenderCover = idx === activeSlideIdx || idx === nextSlideIdx;
                 return (
                   <div
                     key={b.id + idx}
@@ -304,11 +307,12 @@ export default function HomePage({ onOpenGame }) {
                     }}
                     className="relative flex h-full w-full shrink-0 cursor-pointer flex-col justify-end p-4 sm:p-6"
                   >
-                    {b.cover && (
+                    {b.cover && shouldRenderCover && (
                       <img
                         src={b.cover}
                         alt={b.title}
                         loading={idx === 0 ? 'eager' : 'lazy'}
+                        fetchPriority={idx === 0 ? 'high' : 'auto'}
                         decoding="async"
                         className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                       />
@@ -412,7 +416,21 @@ export default function HomePage({ onOpenGame }) {
         </div>
 
         {loading ? (
-          <div className="py-6 text-center opacity-70">Đang tải bảng xếp hạng...</div>
+          <div className="grid gap-2 sm:grid-cols-2" aria-busy="true" aria-label="Đang tải bảng xếp hạng">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div
+                key={i}
+                className="flex h-[62px] items-center gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-2 dark:border-rimuru-800 dark:bg-rimuru-800/40"
+              >
+                <span className="h-6 w-6 shrink-0 rounded-full bg-rimuru-200/70 dark:bg-rimuru-700/60" />
+                <div className="h-11 w-8 shrink-0 rounded-tag bg-rimuru-200/70 dark:bg-rimuru-700/60" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3 w-3/4 rounded bg-rimuru-200/70 dark:bg-rimuru-700/60" />
+                  <div className="h-2.5 w-1/2 rounded bg-rimuru-200/50 dark:bg-rimuru-700/40" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : rankedStories.length === 0 ? (
           <div className="py-4 text-center opacity-70">Chưa có dữ liệu truyện.</div>
         ) : (
@@ -473,10 +491,21 @@ export default function HomePage({ onOpenGame }) {
             </Link>
           }
         />
-        <div className="rm-scroll-x flex gap-2.5 overflow-x-auto pb-2 sm:gap-3">
-          {newestStories.map((s) => (
-            <HorizontalStoryCard key={s.id} story={s} authorUnlocked={canSeeAuthor(s.author, stories, userAccess)} />
-          ))}
+        <div className="rm-scroll-x flex min-h-[256px] gap-2.5 overflow-x-auto pb-2 sm:min-h-[286px] sm:gap-3">
+          {loading && newestStories.length === 0
+            ? Array.from({ length: 6 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex w-[138px] shrink-0 flex-col rounded-card border border-rimuru-200 bg-white p-2 sm:w-[160px] dark:border-rimuru-800 dark:bg-rimuru-900"
+                >
+                  <div className="aspect-[3/4] w-full rounded-btn bg-rimuru-100 dark:bg-rimuru-800" />
+                  <div className="mt-2 h-3 w-4/5 rounded bg-rimuru-100 dark:bg-rimuru-800" />
+                  <div className="mt-1.5 h-2.5 w-1/2 rounded bg-rimuru-100 dark:bg-rimuru-800" />
+                </div>
+              ))
+            : newestStories.map((s) => (
+                <HorizontalStoryCard key={s.id} story={s} authorUnlocked={canSeeAuthor(s.author, stories, userAccess)} />
+              ))}
         </div>
       </section>
 

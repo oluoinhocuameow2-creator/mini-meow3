@@ -142,10 +142,14 @@ export async function fetchHomeData() {
     let editorsRaw = [];
     let assetsRaw = {};
     const edgeData = await workerApi.publicHome().catch(() => null);
+    let edgeStories = null;
+    let edgeRecentChapters = null;
     if (edgeData && edgeData.ok) {
       bannerRaw = edgeData.banner || [];
       tagsRaw = edgeData.tags || [];
       catalogRaw = edgeData.catalog || {};
+      edgeStories = Array.isArray(edgeData.stories) ? edgeData.stories : null;
+      edgeRecentChapters = Array.isArray(edgeData.recentChapters) ? edgeData.recentChapters : null;
       accountsCount = Number(edgeData.accountsCount) || 0;
       editorsRaw = Array.isArray(edgeData.editors) ? edgeData.editors : Object.values(edgeData.editors || {});
       assetsRaw = edgeData.assets && typeof edgeData.assets === 'object' ? edgeData.assets : {};
@@ -191,60 +195,64 @@ export async function fetchHomeData() {
 
     const tags = normalizeTags(tagsRaw);
 
-    const recentChapters = [];
-    const stories = Object.entries(catalogRaw || {}).map(([id, val]) => {
-      const info = val?.info && typeof val.info === 'object' ? { ...val.info, ...val } : val || {};
-      const chObj = val?.chapters || {};
-      const chEntries = Array.isArray(chObj)
-        ? chObj.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
-        : Object.entries(chObj).filter(([, c]) => c);
+    const recentChapters = edgeRecentChapters ? [...edgeRecentChapters] : [];
+    const stories = edgeStories
+      ? edgeStories
+      : Object.entries(catalogRaw || {}).map(([id, val]) => {
+          const info = val?.info && typeof val.info === 'object' ? { ...val.info, ...val } : val || {};
+          const chObj = val?.chapters || {};
+          const chEntries = Array.isArray(chObj)
+            ? chObj.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
+            : Object.entries(chObj).filter(([, c]) => c);
 
-      let totalViews = 0;
-      let totalWords = 0;
-      const storyTitle = info.title || info.name || info.storyName || id;
-      const storyCover = info.cover || info.coverUrl || info.image || '';
+          let totalViews = 0;
+          let totalWords = 0;
+          const storyTitle = info.title || info.name || info.storyName || id;
+          const storyCover = info.cover || info.coverUrl || info.image || '';
 
-      chEntries.forEach(([cid, c]) => {
-        totalViews += Number(c?.views) || 0;
-        totalWords += Number(c?.wordCount || c?.words || 0) || 0;
-        const chTime = Number(c?.updatedAt || c?.createdAt || 0);
-        const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
-        if (chTime > 0 && !isUnpublished) {
-          recentChapters.push({
-            storyId: id,
-            storyTitle,
-            cover: storyCover,
-            chapterId: cid,
-            chapterTitle: c.title || c.name || `Chương ${cid}`,
-            updatedAt: chTime,
+          chEntries.forEach(([cid, c]) => {
+            totalViews += Number(c?.views) || 0;
+            totalWords += Number(c?.wordCount || c?.words || 0) || 0;
+            const chTime = Number(c?.updatedAt || c?.createdAt || 0);
+            const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
+            if (chTime > 0 && !isUnpublished) {
+              recentChapters.push({
+                storyId: id,
+                storyTitle,
+                cover: storyCover,
+                chapterId: cid,
+                chapterTitle: c.title || c.name || `Chương ${cid}`,
+                updatedAt: chTime,
+              });
+            }
           });
-        }
-      });
 
-      if (totalWords === 0) {
-        totalWords = Number(info.totalWords || info.wordCount || info.words || 0) || 0;
-      }
+          if (totalWords === 0) {
+            totalWords = Number(info.totalWords || info.wordCount || info.words || 0) || 0;
+          }
 
-      return {
-        id,
-        title: storyTitle,
-        author: info.author || info.authorName || '',
-        uploaderId: String(info.uploaderId || ''),
-        uploaderName: String(info.uploaderName || ''),
-        cover: storyCover,
-        status: normalizeStatus(info.status || info.state),
-        tags: normalizeTags(info.tags || info.genre || info.categories),
-        fullPrice: Number(info.fullPrice ?? info.price ?? 0) || 0,
-        summary: String(info.summary || info.synopsis || info.description || '').trim(),
-        chaptersCount: chEntries.length,
-        totalViews,
-        totalWords,
-        createdAt: Number(info.createdAt || info.updatedAt || 0),
-        updatedAt: Number(info.updatedAt || info.createdAt || 0),
-      };
-    });
+          return {
+            id,
+            title: storyTitle,
+            author: info.author || info.authorName || '',
+            uploaderId: String(info.uploaderId || ''),
+            uploaderName: String(info.uploaderName || ''),
+            cover: storyCover,
+            status: normalizeStatus(info.status || info.state),
+            tags: normalizeTags(info.tags || info.genre || info.categories),
+            fullPrice: Number(info.fullPrice ?? info.price ?? 0) || 0,
+            summary: String(info.summary || info.synopsis || info.description || '').trim(),
+            chaptersCount: chEntries.length,
+            totalViews,
+            totalWords,
+            createdAt: Number(info.createdAt || info.updatedAt || 0),
+            updatedAt: Number(info.updatedAt || info.createdAt || 0),
+          };
+        });
 
-    recentChapters.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (!edgeRecentChapters) {
+      recentChapters.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
 
     const summaryByStoryId = Object.fromEntries(stories.map((s) => [s.id, s.summary]));
     const enrichedBanners = await Promise.all(

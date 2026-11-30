@@ -392,6 +392,7 @@ async function purgeHomeCache() {
   await Promise.all([
     cache.delete(new Request('https://edge-cache.local/api/public/home', { method: 'GET' })).catch(() => {}),
     cache.delete(new Request('https://edge-cache.local/api/public/home/v2', { method: 'GET' })).catch(() => {}),
+    cache.delete(new Request('https://edge-cache.local/api/public/home/v3', { method: 'GET' })).catch(() => {}),
   ]);
 }
 
@@ -2792,7 +2793,7 @@ export default {
       }
 
       if (path === '/api/public/home' && request.method === 'GET') {
-        return withEdgeCache('/api/public/home/v2', ctx, 60, async () => {
+        return withEdgeCache('/api/public/home/v3', ctx, 60, async () => {
           const [banner, tags, catalog, custShallow, editorsRaw, assetsRaw] = await Promise.all([
             fbGet(env, '/featuredBanner').catch(() => []),
             fbGet(env, '/settings/tags').catch(() => []),
@@ -2803,11 +2804,68 @@ export default {
           ]);
           const accountsCount = custShallow && typeof custShallow === 'object' ? Object.keys(custShallow).length : 0;
           const editors = Object.values(editorsRaw || {}).filter((e) => e && e.active !== false);
+          const normTags = (raw) => {
+            if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
+            if (raw && typeof raw === 'object') return Object.values(raw).filter(Boolean).map(String);
+            if (typeof raw === 'string') return raw.split(/[,·|]/).map((x) => x.trim()).filter(Boolean);
+            return [];
+          };
+          const normStatus = (raw) => (/full|hoàn|hoan|complete/i.test(String(raw || '')) ? 'FULL' : 'ĐANG RA');
+          const recentChapters = [];
+          const stories = Object.entries(catalog || {}).map(([id, val]) => {
+            const info = val?.info && typeof val.info === 'object' ? { ...val.info, ...val } : val || {};
+            const chObj = val?.chapters || {};
+            const chEntries = Array.isArray(chObj)
+              ? chObj.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
+              : Object.entries(chObj).filter(([, c]) => c);
+            let totalViews = 0;
+            let totalWords = 0;
+            const storyTitle = info.title || info.name || info.storyName || id;
+            const storyCover = info.cover || info.coverUrl || info.image || '';
+            chEntries.forEach(([cid, c]) => {
+              totalViews += Number(c?.views) || 0;
+              totalWords += Number(c?.wordCount || c?.words || 0) || 0;
+              const chTime = Number(c?.updatedAt || c?.createdAt || 0);
+              const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
+              if (chTime > 0 && !isUnpublished) {
+                recentChapters.push({
+                  storyId: id,
+                  storyTitle,
+                  cover: storyCover,
+                  chapterId: cid,
+                  chapterTitle: c.title || c.name || `Chương ${cid}`,
+                  updatedAt: chTime,
+                });
+              }
+            });
+            if (totalWords === 0) {
+              totalWords = Number(info.totalWords || info.wordCount || info.words || 0) || 0;
+            }
+            return {
+              id,
+              title: storyTitle,
+              author: info.author || info.authorName || '',
+              uploaderId: String(info.uploaderId || ''),
+              uploaderName: String(info.uploaderName || ''),
+              cover: storyCover,
+              status: normStatus(info.status || info.state),
+              tags: normTags(info.tags || info.genre || info.categories),
+              fullPrice: Number(info.fullPrice ?? info.price ?? 0) || 0,
+              summary: String(info.summary || info.synopsis || info.description || '').trim(),
+              chaptersCount: chEntries.length,
+              totalViews,
+              totalWords,
+              createdAt: Number(info.createdAt || info.updatedAt || 0),
+              updatedAt: Number(info.updatedAt || info.createdAt || 0),
+            };
+          });
+          recentChapters.sort((a, b) => b.updatedAt - a.updatedAt);
           return {
             ok: true,
             banner: banner || [],
             tags: tags || [],
-            catalog: catalog || {},
+            stories,
+            recentChapters: recentChapters.slice(0, 40),
             accountsCount,
             editors,
             assets: assetsRaw && typeof assetsRaw === 'object' ? assetsRaw : {},
