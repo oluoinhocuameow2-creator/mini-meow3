@@ -13,6 +13,7 @@ import {
   fetchHomeData,
   fetchStoryCommunity,
   fetchStoryDetail,
+  getCachedSync,
   postStoryComment,
   postStoryReply,
   setStoryReaction,
@@ -36,16 +37,21 @@ function getEndingBadge(endBadge) {
 export default function StoryDetailPage() {
   const { storyId } = useParams();
   const { customer, refreshWallet } = useAuth();
-  const [story, setStory] = useState(null);
-  const [comments, setComments] = useState([]);
-  const [reactions, setReactions] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [followed, setFollowed] = useState(false);
-  const [ownedFull, setOwnedFull] = useState(false);
-  const [ownedChapters, setOwnedChapters] = useState({});
-  const [staffRole, setStaffRole] = useState('');
-  const [earnedPoints, setEarnedPoints] = useState(0);
-  const [continueChapId, setContinueChapId] = useState('');
+  const cachedStory = getCachedSync(`story_${storyId}`);
+  const cachedComm = getCachedSync(`story_community_${storyId}`);
+  const cachedHome = getCachedSync('home_data');
+  const cachedAccess = customer?.id ? getCachedSync(`customer_access_${customer.id}`) : null;
+
+  const [story, setStory] = useState(() => cachedStory || null);
+  const [comments, setComments] = useState(() => cachedComm?.comments || []);
+  const [reactions, setReactions] = useState(() => cachedComm?.reactions || {});
+  const [loading, setLoading] = useState(() => !cachedStory);
+  const [followed, setFollowed] = useState(() => Boolean(cachedAccess?.follows?.[storyId]));
+  const [ownedFull, setOwnedFull] = useState(() => Boolean(cachedAccess?.books?.[storyId] || cachedAccess?.purchases?.[`full_${storyId}`]));
+  const [ownedChapters, setOwnedChapters] = useState(() => cachedAccess?.chapterVip?.[storyId] || {});
+  const [staffRole, setStaffRole] = useState(() => cachedAccess?.staffRole || '');
+  const [earnedPoints, setEarnedPoints] = useState(() => cachedAccess?.earnedPoints || 0);
+  const [continueChapId, setContinueChapId] = useState(() => String(cachedAccess?.readingHistory?.[storyId]?.chapterId || ''));
   const [order, setOrder] = useState('newest');
   const [chapterQuery, setChapterQuery] = useState('');
   const [commentText, setCommentText] = useState('');
@@ -54,9 +60,9 @@ export default function StoryDetailPage() {
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedChaps, setSelectedChaps] = useState({});
   const [rangeText, setRangeText] = useState('');
-  const [userAccess, setUserAccess] = useState(null);
-  const [allStories, setAllStories] = useState([]);
-  const [editors, setEditors] = useState([]);
+  const [userAccess, setUserAccess] = useState(() => cachedAccess || null);
+  const [allStories, setAllStories] = useState(() => cachedHome?.stories || []);
+  const [editors, setEditors] = useState(() => cachedHome?.editors || []);
   const [viewingEditor, setViewingEditor] = useState(null);
   const [replyOpenId, setReplyOpenId] = useState('');
   const [replyText, setReplyText] = useState('');
@@ -70,7 +76,13 @@ export default function StoryDetailPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const hitStory = getCachedSync(`story_${storyId}`);
+    if (hitStory) {
+      setStory(hitStory);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     Promise.all([
       fetchStoryDetail(storyId),
       fetchStoryCommunity(storyId).catch(() => ({ comments: [], reactions: {} })),
@@ -92,7 +104,7 @@ export default function StoryDetailPage() {
     };
   }, [storyId]);
 
-  const reloadAccess = async () => {
+  const reloadAccess = async (forceRefresh = false) => {
     if (!customer?.id) {
       setFollowed(false);
       setOwnedFull(false);
@@ -103,7 +115,7 @@ export default function StoryDetailPage() {
       setUserAccess(null);
       return;
     }
-    const acc = await fetchCustomerAccess(customer.id);
+    const acc = await fetchCustomerAccess(customer.id, forceRefresh);
     setUserAccess(acc);
     setFollowed(Boolean(acc.follows?.[storyId]));
     const hasFull = Boolean(acc.books?.[storyId] || acc.purchases?.[`full_${storyId}`]);
@@ -322,7 +334,7 @@ export default function StoryDetailPage() {
       setSelectedChaps({});
       setBulkMode(false);
       clearStoryCache(`wallet_extra_${customer.id}`);
-      await Promise.all([refreshWallet(customer.id), reloadAccess()]);
+      await Promise.all([refreshWallet(customer.id), reloadAccess(true)]);
       setActionMsg(`Đã mở khóa ${res.boughtCount} chương (${Number(res.total).toLocaleString('vi-VN')}đ)!`);
     } catch (e) {
       setActionMsg(e.message || 'Mua chương thất bại.');

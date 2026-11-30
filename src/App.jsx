@@ -53,7 +53,7 @@ import MusicPlayer from './components/MusicPlayer';
 import MeowGameModal from './components/MeowGameModal';
 import TurnstileBox, { useTurnstileConfig } from './components/TurnstileBox';
 import HomePage from './pages/reader/HomePage';
-import { canSeeAuthor, clearStoryCache, fetchCommunityMeta, fetchCustomerAccess, fetchHomeData, fetchWealthRanking } from './services/storyService';
+import { canSeeAuthor, clearStoryCache, fetchCommunityMeta, fetchCustomerAccess, fetchHomeData, fetchWealthRanking, getCachedSiteAssets, getCachedSync } from './services/storyService';
 import { getHumanGateToken, setHumanGateToken, workerApi } from './services/api';
 import {
   enableBrowserNotifications,
@@ -92,7 +92,7 @@ const EditorStudioPage = lazy(() => import('./pages/editor/EditorStudioPage'));
 const DEMO_GENRES = ['Ngôn tình', 'Cổ đại', 'Hiện đại', 'Xuyên không', 'Huyền huyễn', 'Ngọt sủng'];
 const DEMO_AUTHORS = ['Meow Edit', 'Linh Lam', 'Tiểu Bạch'];
 
-function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], recentChapters = [], headerLogo = '' }) {
+function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], recentChapters = [], headerLogo = '', assetsReady = true }) {
   const { dark, toggleTheme } = useTheme();
   const { customer, balance, logout } = useAuth();
   const [popover, setPopover] = useState('');
@@ -725,7 +725,9 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
 
             <Link to="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <div className="h-7 w-7 overflow-hidden rounded-btn border border-rimuru-300 bg-rimuru-100 sm:h-8 sm:w-8 dark:border-rimuru-700 dark:bg-rimuru-800">
-                <img src={headerLogo || DEFAULT_SITE_LOGO} alt="Mini Meow" className="h-full w-full object-cover" />
+                {(assetsReady || headerLogo) && (
+                  <img src={headerLogo || DEFAULT_SITE_LOGO} alt="Mini Meow" className="h-full w-full object-cover" />
+                )}
               </div>
               <span className="whitespace-nowrap text-xs font-extrabold tracking-tight text-rimuru-600 sm:text-base dark:text-rimuru-300">
                 MINI MEOW
@@ -1432,7 +1434,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
   );
 }
 
-function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onOpenGame, onOpenWebSettings, pwaPrompt, pwaInstalled, onInstallPwa, stories = [], tags = [], headerLogo = '' }) {
+function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onOpenGame, onOpenWebSettings, pwaPrompt, pwaInstalled, onInstallPwa, stories = [], tags = [], headerLogo = '', assetsReady = true }) {
   const { customer, balance, logout } = useAuth();
   const navigate = useNavigate();
   const [genreOpen, setGenreOpen] = useState(false);
@@ -1491,7 +1493,9 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
         <div className="flex items-center justify-between border-b border-rimuru-200 px-4 py-3 dark:border-rimuru-800">
           <div className="flex items-center gap-2">
             <div className="h-7 w-7 overflow-hidden rounded-btn border border-rimuru-200 bg-rimuru-100/70 dark:border-rimuru-800 dark:bg-rimuru-800">
-              <img src={headerLogo || DEFAULT_SITE_LOGO} alt="Mini Meow" className="h-full w-full object-cover" />
+              {(assetsReady || headerLogo) && (
+                <img src={headerLogo || DEFAULT_SITE_LOGO} alt="Mini Meow" className="h-full w-full object-cover" />
+              )}
             </div>
             <strong className="text-sm text-rimuru-600 dark:text-rimuru-400">MINI MEOW</strong>
           </div>
@@ -1684,7 +1688,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
   );
 }
 
-function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) {
+function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '', assetsReady = true }) {
   const { customer, balance, loginWithId, loginWithGoogle, registerCustomer, updateProfile, changeIdentity, logout } = useAuth();
   const [mode, setMode] = useState('login');
   const [identity, setIdentity] = useState('');
@@ -1883,7 +1887,7 @@ function AuthModal({ open, onClose, onOpenGame, stories = [], loginLogo = '' }) 
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {!customer && !createdAccount && (
+            {!customer && !createdAccount && (assetsReady || loginLogo) && (
               <img
                 src={loginLogo || DEFAULT_SITE_LOGO}
                 alt="Mini Meow"
@@ -3304,13 +3308,19 @@ function AppShell() {
   const [webSettingsOpen, setWebSettingsOpen] = useState(false);
   const [gateReady, setGateReady] = useState(false);
   const [claimedToday, setClaimedToday] = useState(false);
-  const [announcements, setAnnouncements] = useState([]);
-  const [chatRooms, setChatRooms] = useState([]);
-  const [allStories, setAllStories] = useState([]);
-  const [recentChapters, setRecentChapters] = useState([]);
-  const [allTags, setAllTags] = useState([]);
-  const [topStories, setTopStories] = useState([]);
-  const [siteAssets, setSiteAssets] = useState({});
+  const cachedCommunity = getCachedSync('community_meta');
+  const cachedHome = getCachedSync('home_data');
+  const cachedSite = getCachedSiteAssets();
+  const [announcements, setAnnouncements] = useState(() => cachedCommunity?.announcements || []);
+  const [chatRooms, setChatRooms] = useState(() => cachedCommunity?.chatRooms || []);
+  const [allStories, setAllStories] = useState(() => cachedHome?.stories || []);
+  const [recentChapters, setRecentChapters] = useState(() => cachedHome?.recentChapters || []);
+  const [allTags, setAllTags] = useState(() => cachedHome?.tags || []);
+  const [topStories, setTopStories] = useState(() =>
+    cachedHome?.stories ? [...cachedHome.stories].sort((a, b) => (b.totalViews || 0) - (a.totalViews || 0)).slice(0, 10) : []
+  );
+  const [siteAssets, setSiteAssets] = useState(() => cachedSite.assets || {});
+  const [assetsReady, setAssetsReady] = useState(() => Boolean(cachedSite.ready));
   const [pwaPrompt, setPwaPrompt] = useState(null);
   const [pwaInstalled, setPwaInstalled] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -3392,10 +3402,13 @@ function AppShell() {
           setRecentChapters(d.recentChapters || []);
           setAllTags(d.tags || []);
           setSiteAssets(d.assets || {});
+          setAssetsReady(true);
           const sorted = [...(d.stories || [])].sort((a, b) => (b.totalViews || 0) - (a.totalViews || 0)).slice(0, 10);
           setTopStories(sorted);
         })
-        .catch(() => {});
+        .catch(() => {
+          setAssetsReady(true);
+        });
     syncHome();
     const bgTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -3407,6 +3420,7 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
+    if (!assetsReady) return;
     const activeLogo = siteAssets.header || siteAssets.login || DEFAULT_SITE_LOGO;
     const iconEl = document.querySelector("link[rel='icon']");
     const appleEl = document.querySelector("link[rel='apple-touch-icon']");
@@ -3424,7 +3438,7 @@ function AppShell() {
         );
       } catch {}
     }
-  }, [siteAssets.header, siteAssets.login]);
+  }, [assetsReady, siteAssets.header, siteAssets.login]);
 
   return (
     <div style={rootStyle} className="relative min-h-screen w-full overflow-x-clip bg-rimuru-50 text-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
@@ -3445,6 +3459,7 @@ function AppShell() {
           stories={allStories}
           recentChapters={recentChapters}
           headerLogo={siteAssets.header || ''}
+          assetsReady={assetsReady}
         />
 
         <main className="mx-auto w-full max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-4 lg:px-8">
@@ -3471,6 +3486,7 @@ function AppShell() {
         stories={allStories}
         tags={allTags}
         headerLogo={siteAssets.header || ''}
+        assetsReady={assetsReady}
       />
 
       <AuthModal
@@ -3479,6 +3495,7 @@ function AppShell() {
         onOpenGame={() => setGameOpen(true)}
         stories={allStories}
         loginLogo={siteAssets.login || ''}
+        assetsReady={assetsReady}
       />
       <RankingModal open={rankingOpen} onClose={() => setRankingOpen(false)} topStories={topStories} />
       <CheckinModal open={checkinOpen} onClose={() => setCheckinOpen(false)} onClaimed={() => setClaimedToday(true)} />
@@ -3492,14 +3509,14 @@ function AppShell() {
         pwaInstalled={pwaInstalled}
         onInstallPwa={handleInstallPwa}
       />
-      <AgeGateModal logo={siteAssets.header || ''} onReadyChange={setGateReady} />
+      <AgeGateModal logo={siteAssets.header || ''} assetsReady={assetsReady} onReadyChange={setGateReady} />
       <R2QuotaConfirmModal />
       <MusicPlayer gateReady={gateReady} />
     </div>
   );
 }
 
-function AgeGateModal({ logo = '', onReadyChange }) {
+function AgeGateModal({ logo = '', assetsReady = true, onReadyChange }) {
   const [verified, setVerified] = useState(() => {
     try {
       return sessionStorage.getItem('meow_age_verified_v2') === '1';
@@ -3559,11 +3576,13 @@ function AgeGateModal({ logo = '', onReadyChange }) {
       <div className="animate-rm-modal w-full max-w-md space-y-3.5 rounded-card border border-rimuru-200 bg-white p-5 text-center text-xs dark:border-rimuru-700 dark:bg-rimuru-900">
         <div className="relative mx-auto w-20">
           <div className="h-20 w-20 overflow-hidden rounded-btn border-2 border-rimuru-300 bg-rimuru-50 dark:border-rimuru-600 dark:bg-rimuru-800">
-            <img
-              src={logo || DEFAULT_SITE_LOGO}
-              alt="Ổ Lười Nhỏ Của Meow"
-              className="h-full w-full object-cover"
-            />
+            {(assetsReady || logo) && (
+              <img
+                src={logo || DEFAULT_SITE_LOGO}
+                alt="Ổ Lười Nhỏ Của Meow"
+                className="h-full w-full object-cover"
+              />
+            )}
           </div>
           <span className="absolute -right-2 -top-1.5 rounded-tag border border-white bg-rimuru-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
             {botOnlyMode ? '🛡️' : '18+'}

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { canSeeAuthor, clearStoryCache, fetchCustomerAccess, fetchHomeData, fetchRecentComments } from '../../services/storyService';
+import { canSeeAuthor, clearStoryCache, fetchCustomerAccess, fetchHomeData, fetchRecentComments, getCachedSiteAssets, getCachedSync } from '../../services/storyService';
 import MeowHomeCalendar from '../../components/MeowHomeCalendar';
 import EditorModal from '../../components/EditorModal';
 
 function LazyCover({ src, alt }) {
   const boxRef = useRef(null);
+  const imgRef = useRef(null);
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -20,19 +21,25 @@ function LazyCover({ src, alt }) {
           obs.disconnect();
         }
       },
-      { rootMargin: '60px' }
+      { rootMargin: '200px' }
     );
     obs.observe(el);
     return () => obs.disconnect();
   }, [visible]);
 
+  useEffect(() => {
+    if (visible && imgRef.current?.complete && imgRef.current?.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [visible, src]);
+
   return (
     <div ref={boxRef} className="h-full w-full">
       {visible && src && (
         <img
+          ref={imgRef}
           src={src}
           alt={alt}
-          loading="lazy"
           decoding="async"
           onLoad={() => setLoaded(true)}
           className={`h-full w-full object-cover transition-all duration-300 ease-out group-hover:scale-[1.03] ${
@@ -92,19 +99,25 @@ function HorizontalStoryCard({ story, authorUnlocked }) {
 export default function HomePage({ onOpenGame }) {
   const { customer } = useAuth();
   const navigate = useNavigate();
+  const cachedHome = getCachedSync('home_data');
+  const cachedSite = getCachedSiteAssets();
+  const cachedRecentCmts = getCachedSync('recent_comments');
+  const cachedAccess = customer?.id ? getCachedSync(`customer_access_${customer.id}`) : null;
+
   const [slide, setSlide] = useState(0);
   const [rankSort, setRankSort] = useState('newest');
   const [rankLimit, setRankLimit] = useState(10);
-  const [userAccess, setUserAccess] = useState(null);
+  const [userAccess, setUserAccess] = useState(() => cachedAccess || null);
 
-  const [loading, setLoading] = useState(true);
-  const [bannerList, setBannerList] = useState([]);
-  const [stories, setStories] = useState([]);
+  const [loading, setLoading] = useState(() => !cachedHome);
+  const [bannerList, setBannerList] = useState(() => cachedHome?.bannerList || []);
+  const [stories, setStories] = useState(() => cachedHome?.stories || []);
   const [viewingEditor, setViewingEditor] = useState(null);
-  const [accountsCount, setAccountsCount] = useState(0);
-  const [siteAssets, setSiteAssets] = useState({});
-  const [recentChapters, setRecentChapters] = useState([]);
-  const [recentComments, setRecentComments] = useState([]);
+  const [accountsCount, setAccountsCount] = useState(() => Number(cachedHome?.accountsCount) || 0);
+  const [siteAssets, setSiteAssets] = useState(() => cachedHome?.assets || cachedSite.assets || {});
+  const [assetsReady, setAssetsReady] = useState(() => Boolean(cachedHome || cachedSite.ready));
+  const [recentChapters, setRecentChapters] = useState(() => cachedHome?.recentChapters || []);
+  const [recentComments, setRecentComments] = useState(() => cachedRecentCmts || []);
   const [cmtStoryFilter, setCmtStoryFilter] = useState('');
   const [cmtTypeFilter, setCmtTypeFilter] = useState('all');
   const [bannerVisible, setBannerVisible] = useState(true);
@@ -134,13 +147,17 @@ export default function HomePage({ onOpenGame }) {
         setStories(data.stories);
         setAccountsCount(Number(data.accountsCount) || 0);
         setSiteAssets(data.assets || {});
+        setAssetsReady(true);
         setRecentChapters(data.recentChapters || []);
         fetchRecentComments(data.stories || []).then((cmts) => {
           if (active) setRecentComments(cmts);
         });
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setAssetsReady(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -685,11 +702,15 @@ export default function HomePage({ onOpenGame }) {
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.35fr_1fr]">
           <div className="flex flex-col items-center gap-3 rounded-card border border-rimuru-200 bg-white p-4 sm:flex-row sm:items-center dark:border-rimuru-800 dark:bg-rimuru-900">
             <div className="h-20 w-20 shrink-0 overflow-hidden rounded-btn border border-rimuru-200 bg-rimuru-50 sm:h-24 sm:w-24 dark:border-rimuru-700 dark:bg-rimuru-800">
-              <img
-                src={siteAssets.footer || '/default-rimuru.webp'}
-                alt="Ổ Lười Nhỏ Của Meow"
-                className="h-full w-full object-cover"
-              />
+              {(assetsReady || siteAssets.footer) && (
+                <img
+                  src={siteAssets.footer || '/default-rimuru.webp'}
+                  alt="Ổ Lười Nhỏ Của Meow"
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              )}
             </div>
             <div className="w-full min-w-0 flex-1 space-y-2">
               <div className="text-center text-sm font-extrabold text-rimuru-700 sm:text-left dark:text-rimuru-200">

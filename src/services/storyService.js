@@ -5,31 +5,107 @@ const DB =
   'https://olncm-fa88c-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const ACCESS_CACHE_TTL_MS = 2 * 60 * 1000;
+const SITE_ASSETS_STORAGE_KEY = 'mini_meow_site_assets_v1';
+const HOME_SESSION_STORAGE_KEY = 'mini_meow_home_cache_v1';
 const memoryCache = new Map();
 const inflight = new Map();
 
-function getCached(key) {
-  const hit = memoryCache.get(key);
-  if (!hit) return null;
-  if (Date.now() - hit.time > CACHE_TTL_MS) {
-    memoryCache.delete(key);
+function readHomeSessionCache() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(HOME_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.data || Date.now() - Number(parsed.time || 0) > CACHE_TTL_MS) {
+      sessionStorage.removeItem(HOME_SESSION_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
     return null;
   }
-  return hit.data;
+}
+
+function writeHomeSessionCache(data) {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(HOME_SESSION_STORAGE_KEY, JSON.stringify({ time: Date.now(), data }));
+  } catch {}
+}
+
+export function getCachedSiteAssets() {
+  const memHome = getCached('home_data');
+  if (memHome?.assets && typeof memHome.assets === 'object') {
+    return { assets: memHome.assets, ready: true };
+  }
+  if (typeof window === 'undefined') return { assets: {}, ready: false };
+  try {
+    const raw = localStorage.getItem(SITE_ASSETS_STORAGE_KEY);
+    if (!raw) return { assets: {}, ready: false };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return { assets: parsed, ready: true };
+    }
+  } catch {}
+  return { assets: {}, ready: false };
+}
+
+function saveSiteAssetsCache(assets) {
+  if (typeof window === 'undefined' || !assets || typeof assets !== 'object') return;
+  try {
+    localStorage.setItem(SITE_ASSETS_STORAGE_KEY, JSON.stringify(assets));
+  } catch {}
+}
+
+function getCached(key, ttlMs = CACHE_TTL_MS) {
+  const hit = memoryCache.get(key);
+  if (hit) {
+    if (Date.now() - hit.time > ttlMs) {
+      memoryCache.delete(key);
+    } else {
+      return hit.data;
+    }
+  }
+  if (key === 'home_data') {
+    const sessionHit = readHomeSessionCache();
+    if (sessionHit) {
+      memoryCache.set(key, sessionHit);
+      return sessionHit.data;
+    }
+  }
+  return null;
+}
+
+export function getCachedSync(key) {
+  return getCached(key, key.startsWith('customer_access_') ? ACCESS_CACHE_TTL_MS : CACHE_TTL_MS);
 }
 
 function setCached(key, data) {
   memoryCache.set(key, { time: Date.now(), data });
+  if (key === 'home_data') {
+    writeHomeSessionCache(data);
+    if (data?.assets) saveSiteAssetsCache(data.assets);
+  }
   return data;
 }
 
 export function clearStoryCache(prefix = '') {
   if (!prefix) {
     memoryCache.clear();
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.removeItem(HOME_SESSION_STORAGE_KEY); } catch {}
+    }
     return;
   }
   for (const k of memoryCache.keys()) {
     if (k.startsWith(prefix)) memoryCache.delete(k);
+    if (prefix.startsWith('wallet_extra_') && k.startsWith('customer_access_')) {
+      memoryCache.delete(k);
+    }
+  }
+  if (prefix === 'home_data' && typeof window !== 'undefined') {
+    try { sessionStorage.removeItem(HOME_SESSION_STORAGE_KEY); } catch {}
   }
 }
 
@@ -404,7 +480,7 @@ export async function fetchWalletExtra(customerId) {
   });
 }
 
-export async function fetchCustomerAccess(customerId) {
+export async function fetchCustomerAccess(customerId, forceRefresh = false) {
   if (!customerId) {
     return {
       books: {},
@@ -420,11 +496,23 @@ export async function fetchCustomerAccess(customerId) {
       eligibleAmount: 0,
     };
   }
-  return workerApi.customerMe(customerId);
+  const key = `customer_access_${customerId}`;
+  if (!forceRefresh) {
+    const cached = getCached(key, ACCESS_CACHE_TTL_MS);
+    if (cached) return cached;
+    if (inflight.has(key)) return inflight.get(key);
+  }
+  const req = workerApi
+    .customerMe(customerId)
+    .then((res) => setCached(key, res))
+    .finally(() => inflight.delete(key));
+  inflight.set(key, req);
+  return req;
 }
 
 export async function toggleStoryFollow(customerId, storyId, shouldFollow) {
   await workerApi.toggleFollow(customerId, storyId, shouldFollow);
+  if (customerId) clearStoryCache(`customer_access_${customerId}`);
 }
 
 export async function postStoryComment(storyId, { customerId, author, text }) {

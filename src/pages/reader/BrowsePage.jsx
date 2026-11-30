@@ -2,17 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { LayoutGrid, List, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { canSeeAuthor, fetchCustomerAccess, fetchHomeData, toggleStoryFollow } from '../../services/storyService';
+import { canSeeAuthor, fetchCustomerAccess, fetchHomeData, getCachedSync, toggleStoryFollow } from '../../services/storyService';
 
 export default function BrowsePage() {
   const { customer } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [stories, setStories] = useState([]);
-  const [allTags, setAllTags] = useState([]);
-  const [editors, setEditors] = useState([]);
-  const [userAccess, setUserAccess] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedHome = getCachedSync('home_data');
+  const cachedAccess = customer?.id ? getCachedSync(`customer_access_${customer.id}`) : null;
+  const [stories, setStories] = useState(() => cachedHome?.stories || []);
+  const [allTags, setAllTags] = useState(() => cachedHome?.tags || []);
+  const [editors, setEditors] = useState(() => cachedHome?.editors || []);
+  const [userAccess, setUserAccess] = useState(() => cachedAccess || null);
+  const [loading, setLoading] = useState(() => !cachedHome);
 
   const [q, setQ] = useState(() => searchParams.get('q') || '');
   const [selectedEditor, setSelectedEditor] = useState(() => searchParams.get('editor') || '');
@@ -27,7 +29,7 @@ export default function BrowsePage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!getCachedSync('home_data')) setLoading(true);
     fetchHomeData()
       .then((data) => {
         if (!active) return;
@@ -403,6 +405,7 @@ export default function BrowsePage() {
                       src={s.cover}
                       alt={s.title}
                       loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                     />
                   )}
