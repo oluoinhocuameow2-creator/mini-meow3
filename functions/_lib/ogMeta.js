@@ -47,8 +47,8 @@ export async function renderStoryOgResponse({ request, env, storyId, chapterId =
   }
 
   const merged = {
-    ...(storyInfo && typeof storyInfo === 'object' ? storyInfo : {}),
     ...(catInfo && typeof catInfo === 'object' ? catInfo : {}),
+    ...(storyInfo && typeof storyInfo === 'object' ? storyInfo : {}),
   };
 
   const storyTitle = String(merged.title || merged.name || storyId || 'Ổ Lười Nhỏ Của Meow').trim();

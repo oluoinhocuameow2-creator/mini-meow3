@@ -521,10 +521,15 @@ export default function AdminLayout() {
         },
         token
       );
+      const wasEditing = Boolean(editingStoryId);
       clearStoryCache();
       handleResetStoryForm();
       setSelectedStoryId(res.storyId);
-      setStatusMsg(`Đã lưu truyện "${res.info.title}" thành công.`);
+      setStatusMsg(
+        wasEditing
+          ? `Đã cập nhật truyện "${res.info.title}" thành công.`
+          : `Đã tạo truyện mới "${res.info.title}" thành công.`
+      );
       await loadAdminData();
     } catch (e) {
       setStatusMsg(e.message || 'Lưu truyện thất bại.');

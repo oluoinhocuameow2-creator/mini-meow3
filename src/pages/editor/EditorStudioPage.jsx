@@ -143,6 +143,7 @@ export default function EditorStudioPage() {
       setStoryTags((detail.tags || []).join(', '));
       setStorySummary(detail.summary || '');
       setStoryCover(detail.cover || '');
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
       setStatusMsg(`Đang sửa truyện "${detail.title}".`);
     } catch {
       setStatusMsg('Không tải được thông tin truyện.');
@@ -187,10 +188,15 @@ export default function EditorStudioPage() {
         summary: storySummary,
         cover: storyCover,
       });
+      const wasEditing = Boolean(editingStoryId);
       clearStoryCache();
       resetStoryForm();
       setSelectedStoryId(res.storyId);
-      setStatusMsg(`Đã lưu truyện "${res.info.title}".`);
+      setStatusMsg(
+        wasEditing
+          ? `Đã cập nhật truyện "${res.info.title}".`
+          : `Đã tạo truyện mới "${res.info.title}".`
+      );
       await loadData();
     } catch (e) {
       setStatusMsg(e.message || 'Lưu truyện thất bại.');

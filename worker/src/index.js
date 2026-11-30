@@ -2073,11 +2073,10 @@ export default {
         const rawTitle = String(body.title || '').trim();
         if (!rawTitle) return json({ error: 'Vui lòng nhập tên truyện' }, 400);
 
-        const slug = String(body.storyId || '')
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9-_]+/g, '-')
-          .replace(/^-+|-+$/g, '') || `story-${Date.now()}`;
+        const rawSid = String(body.storyId || '').trim();
+        const slug = rawSid
+          ? rawSid.replace(/[^a-zA-Z0-9_-]+/g, '-')
+          : `story-${Date.now()}`;
 
         const safeSid = encodeURIComponent(slug);
         const existingInfo = await fbGet(env, `/stories/${safeSid}/info`).catch(() => null);
