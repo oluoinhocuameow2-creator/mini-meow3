@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/api';
 import EditorModal from '../../components/EditorModal';
+import { hasHtmlMarkup, sanitizeRichHtml } from '../../utils/richHtml';
 import {
   canSeeAuthor,
   clearStoryCache,
@@ -61,6 +62,11 @@ export default function StoryDetailPage() {
   const [replyText, setReplyText] = useState('');
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [chapPage, setChapPage] = useState(1);
+
+  useEffect(() => {
+    setChapPage(1);
+  }, [storyId, chapterQuery, order]);
 
   useEffect(() => {
     let active = true;
@@ -260,13 +266,16 @@ export default function StoryDetailPage() {
     (story?.uploaderId
       ? { id: story.uploaderId, name: story.uploaderName || story.uploaderId, avatar: '', bio: '' }
       : null);
+  const isChapUnpublished = (c) =>
+    Boolean(c?.vip) && Number(c?.price || 0) <= 0 && Number(c?.requiredPoints || 0) <= 0;
   const isChapUnlocked = (c) => {
+    if (isChapUnpublished(c)) return isStaff;
     if (isStaff || ownedFull || Boolean(ownedChapters[c.id])) return true;
     if (c.requiredPoints > 0 && earnedPoints >= c.requiredPoints) return true;
     return !(c.vip && c.price > 0);
   };
 
-  const buyableChaps = chapters.filter((c) => !isChapUnlocked(c) && c.price > 0);
+  const buyableChaps = chapters.filter((c) => !isChapUnpublished(c) && !isChapUnlocked(c) && c.price > 0);
   const pickedChapList = buyableChaps.filter((c) => selectedChaps[c.id]);
   const bulkTotal = pickedChapList.reduce((s, c) => s + (c.price || 0), 0);
 
@@ -325,6 +334,11 @@ export default function StoryDetailPage() {
   const list = [...chapters]
     .filter((c) => c.title.toLowerCase().includes(chapterQuery.toLowerCase()))
     .sort((a, b) => (order === 'newest' ? Number(b.id) - Number(a.id) : Number(a.id) - Number(b.id)));
+
+  const CHAPS_PER_PAGE = 20;
+  const totalChapPages = Math.max(1, Math.ceil(list.length / CHAPS_PER_PAGE));
+  const safeChapPage = Math.min(Math.max(1, chapPage), totalChapPages);
+  const pagedList = list.slice((safeChapPage - 1) * CHAPS_PER_PAGE, safeChapPage * CHAPS_PER_PAGE);
 
   const firstChapId = chapters[0]?.id || '1';
   const totalWords = chapters.reduce((sum, c) => sum + (c.wordCount || 0), 0);
@@ -396,7 +410,7 @@ export default function StoryDetailPage() {
                 Tác giả:{' '}
                 {canSeeAuthor(story?.author, allStories, userAccess) ? (
                   <Link
-                    to={`/?author=${encodeURIComponent(story.author)}`}
+                    to={`/browse?author=${encodeURIComponent(story.author)}`}
                     className="font-bold text-rimuru-600 hover:underline dark:text-rimuru-300"
                   >
                     {story.author}
@@ -447,22 +461,35 @@ export default function StoryDetailPage() {
 
             <div className="flex flex-wrap gap-1.5">
               {(story?.tags || []).map((t) => (
-                <span key={t} className="rounded-tag border border-rimuru-200 bg-rimuru-100 px-2 py-0.5 text-[11px] dark:border-rimuru-800 dark:bg-rimuru-800">
+                <Link
+                  key={t}
+                  to={`/browse?tag=${encodeURIComponent(t)}`}
+                  className="rounded-tag border border-rimuru-200 bg-rimuru-100 px-2 py-0.5 text-[11px] font-semibold hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white dark:border-rimuru-800 dark:bg-rimuru-800"
+                >
                   {t}
-                </span>
+                </Link>
               ))}
             </div>
 
             {story?.summary && (
               <div className="space-y-1">
-                <p
-                  className={`whitespace-pre-line text-xs leading-relaxed opacity-85 ${
-                    !summaryExpanded && story.summary.length > 260 ? 'line-clamp-4' : ''
-                  }`}
-                >
-                  {story.summary}
-                </p>
-                {story.summary.length > 260 && (
+                {hasHtmlMarkup(story.summary) ? (
+                  <div
+                    className={`rm-rich-content text-xs leading-relaxed opacity-90 ${
+                      !summaryExpanded && story.summary.length > 360 ? 'line-clamp-5' : ''
+                    }`}
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(story.summary) }}
+                  />
+                ) : (
+                  <p
+                    className={`whitespace-pre-line text-xs leading-relaxed opacity-85 ${
+                      !summaryExpanded && story.summary.length > 260 ? 'line-clamp-4' : ''
+                    }`}
+                  >
+                    {story.summary}
+                  </p>
+                )}
+                {story.summary.length > (hasHtmlMarkup(story.summary) ? 360 : 260) && (
                   <button
                     type="button"
                     onClick={() => setSummaryExpanded((v) => !v)}
@@ -595,14 +622,18 @@ export default function StoryDetailPage() {
         const authorOpen = canSeeAuthor(story?.author, allStories, userAccess);
         const related = allStories
           .filter((s) => s.id !== storyId && ((authorOpen && story?.author && s.author === story.author) || (s.tags || []).some((t) => (story?.tags || []).includes(t))))
-          .slice(0, 6);
+          .slice(0, 12);
         if (related.length === 0) return null;
         return (
           <section className="rounded-card border border-rimuru-200 bg-white p-4 text-xs dark:border-rimuru-800 dark:bg-rimuru-900">
             <div className="mb-3 font-bold">Truyện liên quan</div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+            <div className="rm-scroll-x flex gap-2.5 overflow-x-auto pb-2 sm:gap-3">
               {related.map((s) => (
-                <Link key={s.id} to={`/story/${s.id}`} className="group space-y-1.5 rounded-btn border border-rimuru-200 p-2 hover:border-rimuru-500 dark:border-rimuru-800">
+                <Link
+                  key={s.id}
+                  to={`/story/${s.id}`}
+                  className="group flex w-[134px] shrink-0 snap-start flex-col space-y-1.5 rounded-btn border border-rimuru-200 p-2 hover:border-rimuru-500 sm:w-[152px] dark:border-rimuru-800"
+                >
                   <div className="aspect-[3/4] w-full overflow-hidden rounded-btn bg-rimuru-100 dark:bg-rimuru-800">
                     {s.cover && <img src={s.cover} alt={s.title} loading="lazy" className="h-full w-full object-cover" />}
                   </div>
@@ -614,10 +645,10 @@ export default function StoryDetailPage() {
         );
       })()}
 
-      <section className="rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <section className="min-w-0 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900">
+        <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold">Danh sách chương · {chapters.length}</h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs sm:w-auto">
             {buyableChaps.length > 0 && (
               <button
                 type="button"
@@ -631,7 +662,7 @@ export default function StoryDetailPage() {
               value={chapterQuery}
               onChange={(e) => setChapterQuery(e.target.value)}
               placeholder="Tìm số chương hoặc tên chương..."
-              className="rounded-btn border border-rimuru-200 bg-rimuru-50 px-3 py-1.5 outline-none dark:border-rimuru-800 dark:bg-rimuru-800/50"
+              className="min-w-0 flex-1 rounded-btn border border-rimuru-200 bg-rimuru-50 px-3 py-1.5 outline-none sm:w-52 sm:flex-none dark:border-rimuru-800 dark:bg-rimuru-800/50"
             />
             <button type="button" onClick={() => setOrder('newest')} className={`rounded-btn border px-2.5 py-1.5 ${order === 'newest' ? 'border-rimuru-500 bg-rimuru-500 text-white' : 'border-rimuru-200 dark:border-rimuru-800'}`}>Mới nhất</button>
             <button type="button" onClick={() => setOrder('oldest')} className={`rounded-btn border px-2.5 py-1.5 ${order === 'oldest' ? 'border-rimuru-500 bg-rimuru-500 text-white' : 'border-rimuru-200 dark:border-rimuru-800'}`}>Cũ nhất</button>
@@ -673,23 +704,33 @@ export default function StoryDetailPage() {
           </div>
         )}
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          {list.map((c) => {
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+          {pagedList.map((c) => {
             const unlocked = isChapUnlocked(c);
             const canCheck = bulkMode && !unlocked && c.price > 0;
+            const statsRow = (
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-medium opacity-70">
+                <span>📝 {(Number(c.wordCount) || 0).toLocaleString('vi-VN')} chữ</span>
+                <span>👁 {(Number(c.views) || 0).toLocaleString('vi-VN')} lượt đọc</span>
+              </div>
+            );
             return canCheck ? (
               <label
                 key={c.id}
-                className="flex cursor-pointer items-center justify-between rounded-btn border border-rimuru-300 bg-rimuru-50 px-3 py-2.5 text-xs dark:border-rimuru-700 dark:bg-rimuru-800/50"
+                className="flex min-w-0 cursor-pointer items-center justify-between gap-2.5 rounded-btn border border-rimuru-300 bg-rimuru-50 p-2.5 text-xs dark:border-rimuru-700 dark:bg-rimuru-800/50"
               >
-                <span className="flex min-w-0 items-center gap-2 pr-2 font-semibold">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <input
                     type="checkbox"
+                    className="shrink-0"
                     checked={Boolean(selectedChaps[c.id])}
                     onChange={() => setSelectedChaps((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
                   />
-                  <span className="truncate">{c.title}</span>
-                </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-bold">{c.title}</div>
+                    {statsRow}
+                  </div>
+                </div>
                 <span className="shrink-0 rounded-tag bg-rimuru-500 px-2 py-0.5 text-[10px] font-bold text-white">
                   {c.price.toLocaleString('vi-VN')}đ
                 </span>
@@ -698,33 +739,119 @@ export default function StoryDetailPage() {
               <Link
                 key={c.id}
                 to={`/read/${storyId}/${c.id}`}
-                className="flex items-center justify-between gap-2 rounded-btn border border-rimuru-200 bg-rimuru-50 px-3 py-2.5 text-xs hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/40"
+                className="flex min-w-0 items-center justify-between gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2.5 text-xs hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/40"
               >
-                <span className="flex min-w-0 items-center gap-1.5 font-semibold">
-                  <span className="truncate">{c.title}</span>
-                  {(() => {
-                    const eb = getEndingBadge(c.endBadge);
-                    if (!eb) return null;
-                    return (
-                      <span
-                        className={`shrink-0 rounded-tag px-1.5 py-0.5 text-[9px] font-bold ${
-                          eb.kind === 'end'
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-amber-500 text-white'
-                        }`}
-                      >
-                        {eb.label}
-                      </span>
-                    );
-                  })()}
-                </span>
-                <span className={`shrink-0 rounded-tag px-2 py-0.5 text-[10px] font-bold ${!unlocked ? 'bg-rimuru-500 text-white' : 'bg-rimuru-100 text-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200'}`}>
-                  {!c.vip ? 'FREE' : unlocked ? 'ĐÃ MỞ' : c.requiredPoints > 0 ? `${c.requiredPoints} điểm · ${c.price.toLocaleString('vi-VN')}đ` : `${c.price.toLocaleString('vi-VN')}đ`}
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-btn border border-rimuru-200 bg-white text-sm dark:border-rimuru-700 dark:bg-rimuru-900">
+                    {story?.cover ? (
+                      <img src={story.cover} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      '📖'
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5 font-bold">
+                      <span className="truncate">{c.title}</span>
+                      {(() => {
+                        const eb = getEndingBadge(c.endBadge);
+                        if (!eb) return null;
+                        return (
+                          <span
+                            className={`shrink-0 rounded-tag px-1.5 py-0.5 text-[9px] font-bold ${
+                              eb.kind === 'end'
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-amber-500 text-white'
+                            }`}
+                          >
+                            {eb.label}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    {statsRow}
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-tag px-2 py-0.5 text-[10px] font-bold ${
+                    isChapUnpublished(c)
+                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      : !unlocked
+                        ? 'bg-rimuru-500 text-white'
+                        : 'bg-rimuru-100 text-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200'
+                  }`}
+                >
+                  {isChapUnpublished(c)
+                    ? 'CHƯA XUẤT BẢN'
+                    : !c.vip
+                      ? 'FREE'
+                      : unlocked
+                        ? 'ĐÃ MỞ'
+                        : c.requiredPoints > 0
+                          ? `${c.requiredPoints} điểm · ${c.price.toLocaleString('vi-VN')}đ`
+                          : `${c.price.toLocaleString('vi-VN')}đ`}
                 </span>
               </Link>
             );
           })}
         </div>
+
+        {totalChapPages > 1 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-rimuru-100 pt-3 text-xs dark:border-rimuru-800">
+            <span className="opacity-70">
+              Trang <b>{safeChapPage}</b>/{totalChapPages} · {list.length} chương
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                disabled={safeChapPage <= 1}
+                onClick={() => setChapPage((p) => Math.max(1, p - 1))}
+                className="rounded-btn border border-rimuru-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-rimuru-800"
+              >
+                ‹
+              </button>
+              {(() => {
+                const pages = [];
+                if (totalChapPages <= 7) {
+                  for (let i = 1; i <= totalChapPages; i++) pages.push(i);
+                } else {
+                  pages.push(1);
+                  const start = Math.max(2, safeChapPage - 1);
+                  const end = Math.min(totalChapPages - 1, safeChapPage + 1);
+                  if (start > 2) pages.push('...');
+                  for (let i = start; i <= end; i++) pages.push(i);
+                  if (end < totalChapPages - 1) pages.push('...');
+                  pages.push(totalChapPages);
+                }
+                return pages.map((p, idx) =>
+                  p === '...' ? (
+                    <span key={`dots-${idx}`} className="px-1.5 opacity-60">…</span>
+                  ) : (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setChapPage(p)}
+                      className={`min-w-[30px] rounded-btn border px-2 py-1 font-semibold ${
+                        p === safeChapPage
+                          ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                          : 'border-rimuru-200 hover:border-rimuru-400 dark:border-rimuru-800'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  )
+                );
+              })()}
+              <button
+                type="button"
+                disabled={safeChapPage >= totalChapPages}
+                onClick={() => setChapPage((p) => Math.min(totalChapPages, p + 1))}
+                className="rounded-btn border border-rimuru-200 px-2.5 py-1 font-semibold disabled:opacity-40 dark:border-rimuru-800"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+        )}
       </section>
       <EditorModal editor={viewingEditor} stories={allStories} onClose={() => setViewingEditor(null)} />
     </div>

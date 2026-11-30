@@ -66,17 +66,31 @@ export function ThemeProvider({ children }) {
 
   useEffect(() => {
     const root = document.documentElement;
+    root.classList.add('rm-theme-switching');
     root.classList.toggle('dark', dark);
     document.body.classList.toggle('meowSiteDark', dark);
     localStorage.setItem('rm_dark', dark ? '1' : '0');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#121216' : themeColor);
+    const raf1 = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        root.classList.remove('rm-theme-switching');
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      root.classList.remove('rm-theme-switching');
+    };
   }, [dark]);
 
   useEffect(() => {
     applyThemeColor(themeColor);
     localStorage.setItem('rm_theme_color', themeColor);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#121216' : themeColor);
-  }, [themeColor, dark]);
+    if (!dark) {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', themeColor);
+    }
+  }, [themeColor]);
 
   return (
     <ThemeContext.Provider

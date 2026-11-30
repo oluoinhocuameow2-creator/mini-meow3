@@ -49,10 +49,23 @@ html {
 
 body {
   font-family: 'Be Vietnam Pro', system-ui, sans-serif;
-  transition: background-color 0.25s var(--rm-ease-smooth), color 0.25s var(--rm-ease-smooth);
   overflow-x: clip;
   max-width: 100%;
   overscroll-behavior: none;
+}
+
+.rm-theme-switching *,
+.rm-theme-switching *::before,
+.rm-theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (max-width: 768px) {
+  [class*='backdrop-blur'] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 .rounded-card {
@@ -68,14 +81,14 @@ a,
 select,
 input,
 textarea {
+  -webkit-tap-highlight-color: transparent;
   transition:
-    background-color 0.22s var(--rm-ease-smooth),
-    border-color 0.22s var(--rm-ease-smooth),
-    color 0.22s var(--rm-ease-smooth),
-    box-shadow 0.24s var(--rm-ease-smooth),
-    transform 0.26s var(--rm-ease-spring),
-    opacity 0.22s var(--rm-ease-smooth),
-    filter 0.2s var(--rm-ease-smooth);
+    background-color 0.12s var(--rm-ease-smooth),
+    border-color 0.12s var(--rm-ease-smooth),
+    color 0.12s var(--rm-ease-smooth),
+    box-shadow 0.14s var(--rm-ease-smooth),
+    transform 0.1s ease-out,
+    opacity 0.12s var(--rm-ease-smooth);
 }
 
 @media (hover: hover) {
@@ -97,21 +110,25 @@ textarea {
 
 button svg,
 a svg {
-  transition: transform 0.28s var(--rm-ease-spring), opacity 0.2s var(--rm-ease-smooth);
+  transition: transform 0.12s ease-out, opacity 0.12s var(--rm-ease-smooth);
   transform-origin: center;
 }
 
 button:not(:disabled):active svg,
 a:active svg {
-  transform: scale(0.84) rotate(5deg);
+  transform: scale(0.9);
+  transition-duration: 60ms;
 }
 
 button:not(:disabled):not([class*='fixed']):not([class*='absolute']):active {
-  transform: translateY(0.5px) scale(0.965);
+  transform: scale(0.975);
+  transition-duration: 60ms;
 }
 
-button:active:not(:disabled) {
-  transform: scale(0.97);
+button:active:not(:disabled),
+[role='button']:active {
+  transform: scale(0.975);
+  transition-duration: 60ms;
 }
 
 button:disabled {
@@ -213,24 +230,29 @@ a:focus-visible {
   transform-origin: top center;
 }
 
+button.rounded-full:not([aria-label^='Banner']):not([aria-label='Đóng']),
+a.rounded-full {
+  border-radius: 7px !important;
+}
+
 .animate-rm-page {
-  animation: rmFadeSlide 0.26s var(--rm-ease-smooth) both;
+  animation: rmFadeSlide 0.14s var(--rm-ease-smooth) both;
 }
 
 .animate-rm-backdrop {
-  animation: rmBackdropIn 0.2s var(--rm-ease-smooth) both;
+  animation: rmBackdropIn 0.14s var(--rm-ease-smooth) both;
 }
 
 .animate-rm-modal {
-  animation: rmModalIn 0.26s var(--rm-ease-spring) both;
+  animation: rmModalIn 0.16s var(--rm-ease-smooth) both;
 }
 
 .animate-rm-pop {
-  animation: rmPopIn 0.2s var(--rm-ease-spring) both;
+  animation: rmPopIn 0.14s var(--rm-ease-smooth) both;
 }
 
 .animate-rm-tab {
-  animation: rmTabIn 0.22s var(--rm-ease-smooth) both;
+  animation: rmTabIn 0.14s var(--rm-ease-smooth) both;
 }
 
 @keyframes meowMarquee {
@@ -283,11 +305,133 @@ a:focus-visible {
 
 [class*='overflow-y-auto'],
 [class*='overflow-auto'],
-[class*='overflow-x-auto'],
 .overscroll-contain {
   overscroll-behavior: contain;
 }
 
+[class*='overflow-x-auto'],
+.rm-scroll-x {
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+[class*='overflow-x-auto'],
+.rm-scroll-x {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--rm-400) / 0.85) rgb(var(--rm-100) / 0.7);
+  padding-bottom: 6px;
+}
+
+.dark [class*='overflow-x-auto'],
+.dark .rm-scroll-x {
+  scrollbar-color: rgb(var(--rm-500) / 0.85) rgb(var(--rm-800) / 0.75);
+}
+
+[class*='overflow-x-auto']::-webkit-scrollbar,
+.rm-scroll-x::-webkit-scrollbar {
+  display: block;
+  height: 5px;
+  width: 0;
+}
+
+[class*='overflow-x-auto']::-webkit-scrollbar-track,
+.rm-scroll-x::-webkit-scrollbar-track {
+  background: rgb(var(--rm-100) / 0.75);
+  border-radius: 999px;
+}
+
+.dark [class*='overflow-x-auto']::-webkit-scrollbar-track,
+.dark .rm-scroll-x::-webkit-scrollbar-track {
+  background: rgb(var(--rm-800) / 0.75);
+}
+
+[class*='overflow-x-auto']::-webkit-scrollbar-thumb,
+.rm-scroll-x::-webkit-scrollbar-thumb {
+  background: rgb(var(--rm-400) / 0.85);
+  border-radius: 999px;
+}
+
+.dark [class*='overflow-x-auto']::-webkit-scrollbar-thumb,
+.dark .rm-scroll-x::-webkit-scrollbar-thumb {
+  background: rgb(var(--rm-500) / 0.85);
+}
+
+.rm-scroll-x {
+  scroll-snap-type: x proximity;
+}
+
+button,
+a,
+select,
+input,
+textarea,
+label,
+summary,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 [class*='fixed inset-0'] {
   overscroll-behavior: contain;
+}
+
+.rm-rich-content {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rm-rich-content p,
+.rm-rich-content div {
+  margin: 0 0 0.45em;
+}
+
+.rm-rich-content h2 {
+  font-size: 1.15em;
+  font-weight: 800;
+  margin: 0.6em 0 0.35em;
+}
+
+.rm-rich-content h3 {
+  font-size: 1.05em;
+  font-weight: 700;
+  margin: 0.5em 0 0.3em;
+}
+
+.rm-rich-content ul {
+  list-style: disc;
+  padding-left: 1.35rem;
+  margin: 0.4em 0;
+}
+
+.rm-rich-content ol {
+  list-style: decimal;
+  padding-left: 1.35rem;
+  margin: 0.4em 0;
+}
+
+.rm-rich-content blockquote {
+  border-left: 3px solid rgb(var(--rm-400));
+  padding-left: 0.75rem;
+  margin: 0.45em 0;
+  opacity: 0.9;
+  font-style: italic;
+}
+
+.rm-rich-content hr {
+  border: 0;
+  border-top: 1px dashed rgb(var(--rm-300));
+  margin: 0.75em 0;
+}
+
+.rm-rich-content img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  height: auto;
+  border-radius: 6px;
+  margin: 0.5em auto;
+  object-fit: contain;
 }

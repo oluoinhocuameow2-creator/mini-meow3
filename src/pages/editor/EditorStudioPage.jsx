@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Download } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/api';
 import {
@@ -10,9 +11,12 @@ import {
   fetchWalletExtra,
 } from '../../services/storyService';
 import { compressImageToWebp, getDataUrlKb, uploadWebpToStorage } from '../../utils/imageWebp';
+import ChapterExportModal from '../../components/ChapterExportModal';
+import RichTextEditor from '../../components/RichTextEditor';
+import { stripHtmlToWordCount } from '../../utils/richHtml';
 
 const INPUT_CLS =
-  'w-full rounded-btn border border-rimuru-200 bg-rimuru-50/80 px-3 py-2 text-xs outline-none focus:border-rimuru-500 focus:bg-white dark:border-rimuru-700 dark:bg-rimuru-800/60 dark:focus:bg-rimuru-900';
+  'w-full min-w-0 max-w-full rounded-btn border border-rimuru-200 bg-rimuru-50/80 px-3 py-2 text-xs outline-none focus:border-rimuru-500 focus:bg-white dark:border-rimuru-700 dark:bg-rimuru-800/60 dark:focus:bg-rimuru-900';
 
 const QUICK_CHAP_PRICES = [0, 1000, 2000, 3000, 5000];
 
@@ -22,6 +26,7 @@ export default function EditorStudioPage() {
   const [isEditor, setIsEditor] = useState(false);
   const [tab, setTab] = useState('stories');
   const [myStories, setMyStories] = useState([]);
+  const [availableTags, setAvailableTags] = useState([]);
   const [selectedStoryId, setSelectedStoryId] = useState('');
   const [storyChapters, setStoryChapters] = useState([]);
   const [statusMsg, setStatusMsg] = useState('');
@@ -41,8 +46,12 @@ export default function EditorStudioPage() {
   const [chapTitle, setChapTitle] = useState('');
   const [chapPrice, setChapPrice] = useState('0');
   const [chapReqPoints, setChapReqPoints] = useState('0');
+  const [chapPaid, setChapPaid] = useState(false);
+  const [chapNeedPoints, setChapNeedPoints] = useState(false);
+  const [chapVip, setChapVip] = useState(false);
   const [chapContent, setChapContent] = useState('');
   const [confirmDelChapId, setConfirmDelChapId] = useState('');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const [bulkFromChap, setBulkFromChap] = useState('1');
   const [bulkPriceVal, setBulkPriceVal] = useState('2000');
@@ -75,6 +84,15 @@ export default function EditorStudioPage() {
       }
       const mine = (home?.stories || []).filter((s) => s.uploaderId === customer.id);
       setMyStories(mine);
+      const tagPool = Array.from(
+        new Set([
+          ...(Array.isArray(home?.tags) ? home.tags : []),
+          ...(home?.stories || []).flatMap((s) => (Array.isArray(s.tags) ? s.tags : [])),
+        ])
+      )
+        .map((t) => String(t || '').trim())
+        .filter(Boolean);
+      setAvailableTags(tagPool);
       if (mine[0]?.id && (!selectedStoryId || !mine.some((s) => s.id === selectedStoryId))) {
         setSelectedStoryId(mine[0].id);
       }
@@ -188,10 +206,15 @@ export default function EditorStudioPage() {
     try {
       const res = await workerApi.adminGetChapter(selectedStoryId, cid);
       const ch = res?.chapter;
+      const loadedPrice = Number(ch?.price ?? 0) || 0;
+      const loadedPts = Number(ch?.requiredPoints ?? ch?.pointsRequired ?? ch?.points ?? 0) || 0;
       setChapId(cid);
       setChapTitle(ch?.title || '');
-      setChapPrice(String(ch?.price ?? 0));
-      setChapReqPoints(String(ch?.requiredPoints ?? ch?.pointsRequired ?? ch?.points ?? 0));
+      setChapPrice(String(loadedPrice));
+      setChapReqPoints(String(loadedPts));
+      setChapPaid(loadedPrice > 0);
+      setChapNeedPoints(loadedPts > 0);
+      setChapVip(Boolean(ch?.vip || loadedPrice > 0 || loadedPts > 0));
       setChapContent(ch?.content || ch?.text || '');
       setStatusMsg(`Đang sửa chương ${cid}.`);
     } catch (e) {
@@ -234,15 +257,15 @@ export default function EditorStudioPage() {
     setBusy(true);
     setStatusMsg('');
     try {
-      const priceNum = Number(chapPrice) || 0;
-      const reqPtsNum = Math.max(0, Math.floor(Number(chapReqPoints) || 0));
+      const priceNum = chapPaid ? Math.max(0, Number(chapPrice) || 0) : 0;
+      const reqPtsNum = chapNeedPoints ? Math.max(0, Math.floor(Number(chapReqPoints) || 0)) : 0;
       await workerApi.saveChapter({
         storyId: selectedStoryId,
         chapterId: chapId,
         title: chapTitle,
         price: priceNum,
         requiredPoints: reqPtsNum,
-        vip: priceNum > 0 || reqPtsNum > 0,
+        vip: Boolean(chapVip || priceNum > 0 || reqPtsNum > 0),
         content: chapContent,
       });
       clearStoryCache();
@@ -250,6 +273,9 @@ export default function EditorStudioPage() {
       setChapTitle('');
       setChapPrice('0');
       setChapReqPoints('0');
+      setChapPaid(false);
+      setChapNeedPoints(false);
+      setChapVip(false);
       setChapContent('');
       setStatusMsg('Đã lưu chương thành công.');
       const detail = await fetchStoryDetail(selectedStoryId);
@@ -318,10 +344,10 @@ export default function EditorStudioPage() {
     );
   }
 
-  const wordCountPreview = chapContent.trim() ? chapContent.trim().split(/\s+/).filter(Boolean).length : 0;
+  const wordCountPreview = stripHtmlToWordCount(chapContent);
 
   return (
-    <div className="space-y-4 text-xs">
+    <div className="min-w-0 space-y-4 overflow-x-hidden text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-rimuru-200 bg-white px-4 py-3 dark:border-rimuru-700 dark:bg-rimuru-900">
         <div>
           <h1 className="text-base font-extrabold text-rimuru-600 dark:text-rimuru-300">Quản lý truyện · {edName || customer.name}</h1>
@@ -365,8 +391,8 @@ export default function EditorStudioPage() {
       </div>
 
       {tab === 'stories' && (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          <div className="space-y-3 rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-3 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-extrabold text-rimuru-600 dark:text-rimuru-300">
                 {editingStoryId ? 'Chỉnh sửa truyện của bạn' : 'Đăng truyện mới'}
@@ -387,8 +413,47 @@ export default function EditorStudioPage() {
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input type="number" inputMode="numeric" value={storyFullPrice} onChange={(e) => setStoryFullPrice(e.target.value)} placeholder="Giá trọn bộ..." className={INPUT_CLS} />
-              <input value={storyTags} onChange={(e) => setStoryTags(e.target.value)} placeholder="Thể loại..." className={INPUT_CLS} />
+              <input value={storyTags} onChange={(e) => setStoryTags(e.target.value)} placeholder="Thể loại (ngăn cách dấu phẩy)..." className={INPUT_CLS} />
             </div>
+
+            {availableTags.length > 0 && (() => {
+              const currentList = String(storyTags || '')
+                .split(/[,|]/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const currentLower = new Set(currentList.map((t) => t.toLowerCase()));
+              const toggleTag = (tag) => {
+                const low = tag.toLowerCase();
+                const next = currentLower.has(low)
+                  ? currentList.filter((t) => t.toLowerCase() !== low)
+                  : [...currentList, tag];
+                setStoryTags(next.join(', '));
+              };
+              return (
+                <div className="space-y-1.5 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/40">
+                  <div className="text-[11px] font-bold opacity-75">Chọn nhanh thể loại hiện có:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableTags.map((tag) => {
+                      const picked = currentLower.has(tag.toLowerCase());
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => toggleTag(tag)}
+                          className={`rounded-tag border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                            picked
+                              ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                              : 'border-rimuru-200 bg-white hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-900'
+                          }`}
+                        >
+                          {picked ? `✓ ${tag}` : `+ ${tag}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex items-start gap-3 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/40">
               <div className="h-20 w-16 shrink-0 overflow-hidden rounded-tag border border-rimuru-200 bg-white dark:border-rimuru-700 dark:bg-rimuru-900">
@@ -412,7 +477,14 @@ export default function EditorStudioPage() {
               </div>
             </div>
 
-            <textarea rows={3} value={storySummary} onChange={(e) => setStorySummary(e.target.value)} placeholder="Văn án truyện..." className={INPUT_CLS} />
+            <RichTextEditor
+              value={storySummary}
+              onChange={setStorySummary}
+              minHeight={130}
+              placeholder="Văn án truyện (hỗ trợ định dạng & chèn ảnh)..."
+              uploadFolder="stories"
+              customerId={customer?.id || ''}
+            />
 
             <button
               type="button"
@@ -424,7 +496,7 @@ export default function EditorStudioPage() {
             </button>
           </div>
 
-          <div className="space-y-3 rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
+          <div className="min-w-0 space-y-3 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
             <h2 className="text-sm font-extrabold text-rimuru-600 dark:text-rimuru-300">Đăng & Sửa chương</h2>
             {myStories.length === 0 ? (
               <div className="rounded-btn border border-rimuru-200 bg-rimuru-50 p-4 text-center opacity-75 dark:border-rimuru-800 dark:bg-rimuru-800/40">
@@ -432,8 +504,8 @@ export default function EditorStudioPage() {
               </div>
             ) : (
               <>
-                <div className="flex gap-2">
-                  <select value={selectedStoryId} onChange={(e) => setSelectedStoryId(e.target.value)} className={INPUT_CLS}>
+                <div className="flex flex-wrap gap-2">
+                  <select value={selectedStoryId} onChange={(e) => setSelectedStoryId(e.target.value)} className={`${INPUT_CLS} min-w-0 flex-1`}>
                     {myStories.map((s) => (
                       <option key={s.id} value={s.id}>{s.title} · {s.chaptersCount} chương</option>
                     ))}
@@ -446,6 +518,15 @@ export default function EditorStudioPage() {
                   >
                     Sửa truyện
                   </button>
+                  <button
+                    type="button"
+                    disabled={busy || !selectedStoryId || storyChapters.length === 0}
+                    onClick={() => setExportModalOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-btn border border-rimuru-300 bg-rimuru-50 px-3 py-2 font-bold text-rimuru-700 hover:bg-rimuru-100 disabled:opacity-50 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Xuất chương</span>
+                  </button>
                 </div>
 
                 {storyChapters.length > 0 && (
@@ -455,8 +536,12 @@ export default function EditorStudioPage() {
                         <span className="truncate font-semibold">{c.title}</span>
                         <div className="flex shrink-0 items-center gap-2">
                           <span className="text-[10px] opacity-70">
-                            {c.price > 0 ? `${c.price.toLocaleString('vi-VN')}đ` : 'FREE'}
-                            {c.requiredPoints > 0 ? ` · ${c.requiredPoints}đ` : ''}
+                            {c.vip && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0
+                              ? 'Chưa xuất bản'
+                              : c.price > 0
+                                ? `${c.price.toLocaleString('vi-VN')}đ`
+                                : 'FREE'}
+                            {c.requiredPoints > 0 ? ` · ${c.requiredPoints} điểm` : ''}
                           </span>
                           <button type="button" onClick={() => handleLoadChapEdit(c.id)} className="font-bold text-rimuru-600 hover:underline dark:text-rimuru-300">
                             Sửa
@@ -477,10 +562,91 @@ export default function EditorStudioPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input value={chapId} onChange={(e) => setChapId(e.target.value)} placeholder="Số chương..." className={INPUT_CLS} />
-                  <input type="number" inputMode="numeric" value={chapPrice} onChange={(e) => setChapPrice(e.target.value)} placeholder="Giá chương · 0 là miễn phí" className={INPUT_CLS} />
-                  <input type="number" inputMode="numeric" min="0" value={chapReqPoints} onChange={(e) => setChapReqPoints(e.target.value)} placeholder="Điểm VIP · 0 là tắt" className={INPUT_CLS} />
+                <input value={chapId} onChange={(e) => setChapId(e.target.value)} placeholder="Số chương (ví dụ: 12)..." className={INPUT_CLS} />
+
+                <div className="space-y-2">
+                  <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 font-bold text-rimuru-700 dark:text-rimuru-200">
+                      <span>Thu phí chương</span>
+                      <input
+                        type="checkbox"
+                        checked={chapPaid}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setChapPaid(on);
+                          if (on) {
+                            if (Number(chapPrice) <= 0) setChapPrice('2000');
+                            setChapVip(true);
+                          } else {
+                            setChapPrice('0');
+                          }
+                        }}
+                      />
+                    </label>
+                    {chapPaid && (
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={chapPrice}
+                        onChange={(e) => setChapPrice(e.target.value)}
+                        placeholder="Nhập giá chương (đồng), ví dụ: 2000"
+                        className={`${INPUT_CLS} mt-2`}
+                      />
+                    )}
+                  </div>
+
+                  <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 font-bold text-rimuru-700 dark:text-rimuru-200">
+                      <span>Yêu cầu điểm VIP mở khóa</span>
+                      <input
+                        type="checkbox"
+                        checked={chapNeedPoints}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setChapNeedPoints(on);
+                          if (on) {
+                            if (Number(chapReqPoints) <= 0) setChapReqPoints('1');
+                            setChapVip(true);
+                          } else {
+                            setChapReqPoints('0');
+                          }
+                        }}
+                      />
+                    </label>
+                    {chapNeedPoints && (
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        value={chapReqPoints}
+                        onChange={(e) => setChapReqPoints(e.target.value)}
+                        placeholder="Số điểm VIP tối thiểu (ví dụ: 1)"
+                        className={`${INPUT_CLS} mt-2`}
+                      />
+                    )}
+                  </div>
+
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <input
+                      type="checkbox"
+                      checked={chapVip}
+                      onChange={(e) => setChapVip(e.target.checked)}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-rimuru-700 dark:text-rimuru-200">
+                        Chương VIP {chapVip && !chapPaid && !chapNeedPoints ? '· Chưa xuất bản' : ''}
+                      </div>
+                      <div className="text-[11px] leading-snug opacity-75">
+                        {chapVip && !chapPaid && !chapNeedPoints
+                          ? 'Đang ở chế độ Chưa xuất bản: chỉ Admin và Nhà edit xem được.'
+                          : chapVip
+                            ? 'Độc giả cần mua chương hoặc đạt đủ điểm VIP để đọc.'
+                            : 'Tích để bật khóa VIP. Nếu chưa đặt giá và điểm VIP, chương sẽ ở trạng thái Chưa xuất bản.'}
+                      </div>
+                    </div>
+                  </label>
                 </div>
                 <input value={chapTitle} onChange={(e) => setChapTitle(e.target.value)} placeholder="Tiêu đề chương..." className={INPUT_CLS} />
                 <div>
@@ -488,7 +654,14 @@ export default function EditorStudioPage() {
                     <span>Nội dung chương</span>
                     <span>{wordCountPreview.toLocaleString('vi-VN')} chữ</span>
                   </div>
-                  <textarea rows={7} value={chapContent} onChange={(e) => setChapContent(e.target.value)} placeholder="Dán nội dung chương..." className={INPUT_CLS} />
+                  <RichTextEditor
+                    value={chapContent}
+                    onChange={setChapContent}
+                    minHeight={260}
+                    placeholder="Dán hoặc soạn nội dung chương (hỗ trợ định dạng & chèn ảnh)..."
+                    uploadFolder="chapters"
+                    customerId={customer?.id || ''}
+                  />
                 </div>
                 <button
                   type="button"
@@ -546,7 +719,7 @@ export default function EditorStudioPage() {
 
       {tab === 'profile' && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <div className="space-y-3 rounded-card border border-rimuru-200 bg-white p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
+          <div className="min-w-0 space-y-3 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3.5 sm:p-4 dark:border-rimuru-700 dark:bg-rimuru-900">
             <h2 className="text-sm font-extrabold text-rimuru-600 dark:text-rimuru-300">Giới thiệu Nhà edit</h2>
             <input value={edName} onChange={(e) => setEdName(e.target.value)} placeholder="Tên Nhà edit..." className={INPUT_CLS} />
             <textarea rows={4} value={edBio} onChange={(e) => setEdBio(e.target.value)} placeholder="Viết lời giới thiệu về bạn và lời nhắn cho độc giả..." maxLength={600} className={INPUT_CLS} />
@@ -575,6 +748,13 @@ export default function EditorStudioPage() {
           </div>
         </div>
       )}
+      <ChapterExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        storyId={selectedStoryId}
+        storyTitle={(myStories.find((s) => s.id === selectedStoryId)?.title) || selectedStoryId}
+        chapters={storyChapters}
+      />
     </div>
   );
 }

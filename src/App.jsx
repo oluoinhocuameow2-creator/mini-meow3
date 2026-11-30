@@ -2,23 +2,29 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { animate, spring, stagger } from 'animejs';
 import {
+  ArrowLeft,
   Bell,
   Bookmark,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
   FileText,
   Gamepad2,
   Home,
+  Image as ImageIcon,
   LayoutGrid,
+  Link2,
   Lock,
   LogOut,
   Menu,
   MessageCircle,
   Moon,
+  Palette,
   PenLine,
   PlusCircle,
+  RotateCcw,
   Search,
   Settings,
   ShoppingBag,
@@ -27,6 +33,7 @@ import {
   Sun,
   Ticket,
   Trophy,
+  Upload,
   User,
   Wallet,
   X,
@@ -58,6 +65,7 @@ import {
   setBrowserNotifyEnabled,
   showBrowserNotification,
 } from './utils/browserNotify';
+import { buildUpdateNotifications } from './utils/notificationsFeed';
 
 const AVATAR_PRESETS = [
   'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjWeL0zU5gmUgS1JHJWx8Jlw06J91PJBFgRzhoc9jEMPzrddGsYkEqN2WpQw6IiE2IxrbI6cs4pKjKEAcJYYS2fH71lwVUiCt-EmIYQG_D00TvFi8UlXxoodIGiWfDJPLzvys5JFQROdiqdmT05Wj-zD5YrCmmn6Jlm85FY8p77UGrqsyszHZniGpJKsnwQ/s1448/df9bc5399fa231b1f0d993001c24e3dd.jpg',
@@ -70,18 +78,21 @@ const AVATAR_PRESETS = [
 ];
 
 const CHAT_QUICK_EMOJIS = ['❤️', '😂', '🥰', '😮', '🎉', '😭'];
-const DEFAULT_SITE_LOGO = 'https://i.pinimg.com/736x/29/a8/0b/29a80b9fdd5ff4cfc3eef5476d6740f1.jpg';
+const DEFAULT_SITE_LOGO = '/default-rimuru.webp';
 
 const StoryDetailPage = lazy(() => import('./pages/reader/StoryDetailPage'));
 const ChapterReadPage = lazy(() => import('./pages/reader/ChapterReadPage'));
 const WalletPage = lazy(() => import('./pages/reader/WalletPage'));
+const ProfilePage = lazy(() => import('./pages/reader/ProfilePage'));
+const BrowsePage = lazy(() => import('./pages/reader/BrowsePage'));
+const NotificationsPage = lazy(() => import('./pages/reader/NotificationsPage'));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
 const EditorStudioPage = lazy(() => import('./pages/editor/EditorStudioPage'));
 
 const DEMO_GENRES = ['Ngôn tình', 'Cổ đại', 'Hiện đại', 'Xuyên không', 'Huyền huyễn', 'Ngọt sủng'];
 const DEMO_AUTHORS = ['Meow Edit', 'Linh Lam', 'Tiểu Bạch'];
 
-function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], headerLogo = '' }) {
+function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChange, stories = [], recentChapters = [], headerLogo = '' }) {
   const { dark, toggleTheme } = useTheme();
   const { customer, balance, logout } = useAuth();
   const [popover, setPopover] = useState('');
@@ -113,6 +124,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
   const [showAllPins, setShowAllPins] = useState(false);
   const [topSearch, setTopSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const mobileSearchInputRef = useRef(null);
   const searchListRef = useRef(null);
   const chatListRef = useRef(null);
   const shouldSnapBottomRef = useRef(false);
@@ -123,6 +136,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
   const [notifyPerm, setNotifyPerm] = useState(() => getBrowserNotifyPermission());
   const [notifyHint, setNotifyHint] = useState('');
   const notifsSeededRef = useRef(false);
+  const updatesSeededRef = useRef(false);
   const activeNotices = (announcements || []).filter((a) => a && a.active !== false && a.text);
   const noticeItems =
     activeNotices.length > 0
@@ -287,6 +301,35 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
       clearInterval(timer);
     };
   }, [customer?.id]);
+
+  useEffect(() => {
+    const items = buildUpdateNotifications({
+      stories,
+      recentChapters,
+      readIds: {},
+      filterMode: 'all',
+      userAccess,
+    });
+    if (items.length === 0) return;
+    if (!updatesSeededRef.current) {
+      items.slice(0, 30).forEach((it) => markNotifiedId(`upd_${it.id}`));
+      updatesSeededRef.current = true;
+      return;
+    }
+    if (!notifyEnabled || notifyPerm !== 'granted') return;
+    items.slice(0, 8).forEach((it) => {
+      const nKey = `upd_${it.id}`;
+      if (!hasNotifiedId(nKey)) {
+        markNotifiedId(nKey);
+        showBrowserNotification({
+          title: it.title,
+          body: it.desc,
+          url: it.url,
+          tag: nKey,
+        });
+      }
+    });
+  }, [stories, recentChapters, notifyEnabled, notifyPerm, userAccess]);
 
   useEffect(() => {
     if (popover !== 'notify' || !customer?.id) return;
@@ -576,22 +619,15 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
     }
   };
 
-  const filteredMailStories = stories.filter((s) => {
-    if (mailTab === 'followed') return Boolean(userAccess.follows?.[s.id]);
-    if (mailTab === 'bought') {
-      return Boolean(userAccess.books?.[s.id] || userAccess.purchases?.[`full_${s.id}`]);
-    }
-    return true;
+  const allUpdateFeed = buildUpdateNotifications({
+    stories,
+    recentChapters,
+    readIds,
+    filterMode: mailTab === 'followed' ? 'followed' : mailTab === 'bought' ? 'bought' : 'all',
+    userAccess,
   });
 
-  const mailItems = filteredMailStories.slice(0, 8).map((s) => ({
-    id: s.id,
-    title: s.chaptersCount > 0 ? `Chương mới: ${s.title}` : `Truyện mới: ${s.title}`,
-    desc: s.chaptersCount > 0 ? `Đã cập nhật ${s.chaptersCount} chương mới nhất` : 'Một câu chuyện mới vừa có mặt tại Mini Meow',
-    storyTitle: s.title,
-    cover: s.cover,
-    unread: !readIds[s.id],
-  }));
+  const mailItems = allUpdateFeed.slice(0, 10);
 
   const searchQuery = topSearch.trim().toLowerCase();
   const quickSearchHits = searchQuery
@@ -607,7 +643,8 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
     : [];
 
   const unreadPersonalCount = personalNotifs.filter((n) => !n.read).length;
-  const unreadMailCount = stories.slice(0, 8).filter((s) => !readIds[s.id]).length + unreadPersonalCount;
+  const baseAllFeed = buildUpdateNotifications({ stories, recentChapters, readIds, filterMode: 'all', userAccess });
+  const unreadMailCount = baseAllFeed.slice(0, 10).filter((it) => it.unread).length + unreadPersonalCount;
 
   const markRead = (id) => {
     setReadIds((p) => {
@@ -621,7 +658,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
 
   const markAllRead = () => {
     const next = { ...readIds };
-    stories.slice(0, 8).forEach((s) => { next[s.id] = true; });
+    baseAllFeed.slice(0, 10).forEach((it) => { next[it.id] = true; });
     mailItems.forEach((it) => { next[it.id] = true; });
     setReadIds(next);
     try {
@@ -658,12 +695,18 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
     });
   }, [searchFocused, searchQuery, quickSearchHits.length]);
 
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const t = setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+    return () => clearTimeout(t);
+  }, [mobileSearchOpen]);
+
   return (
     <>
       <div
-        onClick={() => setSearchFocused(false)}
+        onClick={() => { setSearchFocused(false); setMobileSearchOpen(false); }}
         className={`fixed inset-0 top-[52px] z-20 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          searchFocused && searchQuery
+          (searchFocused || mobileSearchOpen) && searchQuery
             ? 'pointer-events-auto bg-rimuru-900/25 opacity-100 backdrop-blur-[8px]'
             : 'pointer-events-none bg-transparent opacity-0 backdrop-blur-0'
         }`}
@@ -751,6 +794,22 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
           </div>
 
           <div className="flex items-center gap-1.5 text-xs font-semibold" data-topbar-popover>
+            <button
+              type="button"
+              onClick={() => {
+                setPopover('');
+                setMobileSearchOpen((v) => !v);
+              }}
+              aria-label="Tìm kiếm truyện"
+              className={`rounded-btn border p-1.5 hover:border-rimuru-500 md:hidden ${
+                mobileSearchOpen
+                  ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                  : 'border-rimuru-200 bg-rimuru-50 dark:border-rimuru-800 dark:bg-rimuru-800/60'
+              }`}
+            >
+              <Search className="h-4 w-4" strokeWidth={1.9} />
+            </button>
+
             <div className="relative">
               <button
                 type="button"
@@ -1175,7 +1234,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                     ) : personalNotifs.length === 0 ? (
                       <div className="py-6 text-center opacity-70">Chưa có thông báo cá nhân nào.</div>
                     ) : (
-                      personalNotifs.map((n) => (
+                      personalNotifs.slice(0, 10).map((n) => (
                         <Link
                           key={n.id}
                           to={n.url || '/'}
@@ -1214,7 +1273,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                     mailItems.map((it) => (
                       <Link
                         key={it.id}
-                        to={`/story/${it.id}`}
+                        to={it.url}
                         onClick={() => { markRead(it.id); setPopover(''); }}
                         className="flex items-center gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2 hover:border-rimuru-500 dark:border-rimuru-800 dark:bg-rimuru-800/40"
                       >
@@ -1241,7 +1300,7 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
                     Đánh dấu tất cả đã đọc
                   </button>
                   <Link
-                    to="/"
+                    to="/notifications"
                     onClick={() => setPopover('')}
                     className="rounded-btn bg-rimuru-500 py-1.5 text-center font-semibold text-white hover:bg-rimuru-600"
                   >
@@ -1282,14 +1341,13 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
 
             {customer ? (
               <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
+                <Link
+                  to="/profile"
                   className="flex items-center gap-1.5 rounded-btn bg-rimuru-500 px-2 py-1.5 text-white hover:bg-rimuru-600 sm:px-2.5 sm:py-2"
                 >
                   <User className="h-4 w-4" strokeWidth={1.9} />
                   <span className="hidden max-w-[120px] truncate sm:inline">{customer.name}</span>
-                </button>
+                </Link>
               </div>
             ) : (
               <button
@@ -1304,6 +1362,58 @@ function TopBar({ onOpenMenu, onOpenAuth, announcements, chatRooms, onRoomsChang
             )}
           </div>
         </div>
+
+        {mobileSearchOpen && (
+          <div className="border-t border-rimuru-200 px-2.5 pb-2.5 pt-2 md:hidden dark:border-rimuru-800">
+            <div className="relative">
+              <div className="flex items-center gap-2 rounded-btn border border-rimuru-300 bg-rimuru-50 px-2.5 py-1.5 focus-within:border-rimuru-500 focus-within:bg-white dark:border-rimuru-700 dark:bg-rimuru-800/60 dark:focus-within:bg-rimuru-900">
+                <Search className="h-4 w-4 shrink-0 opacity-65" strokeWidth={1.9} />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="search"
+                  value={topSearch}
+                  onChange={(e) => setTopSearch(e.target.value)}
+                  placeholder="Tìm truyện, tác giả, thể loại..."
+                  className="w-full bg-transparent text-xs outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => { setTopSearch(''); setMobileSearchOpen(false); }}
+                  aria-label="Đóng tìm kiếm"
+                  className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={2} />
+                </button>
+              </div>
+              {searchQuery && (
+                <div className="absolute left-0 right-0 top-full z-40 mt-1.5 max-h-72 space-y-1 overflow-y-auto rounded-[12px] border border-rimuru-200 bg-white p-2 shadow-xl dark:border-rimuru-700 dark:bg-rimuru-900">
+                  {quickSearchHits.length === 0 ? (
+                    <div className="p-3 text-center text-xs opacity-70">Không tìm thấy truyện phù hợp.</div>
+                  ) : (
+                    quickSearchHits.map((s) => (
+                      <Link
+                        key={s.id}
+                        to={`/story/${s.id}`}
+                        onClick={() => { setTopSearch(''); setMobileSearchOpen(false); }}
+                        className="flex items-center gap-2.5 rounded-btn p-1.5 text-xs hover:bg-rimuru-100/80 dark:hover:bg-rimuru-800/80"
+                      >
+                        <div className="h-10 w-8 shrink-0 overflow-hidden rounded-tag bg-rimuru-100 dark:bg-rimuru-800">
+                          {s.cover && <img src={s.cover} alt={s.title} className="h-full w-full object-cover" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold">{s.title}</div>
+                          <div className="truncate text-[10px] opacity-70">
+                            {canSeeAuthor(s.author, stories, userAccess) ? s.author : 'Tác giả chưa mở khóa'} · {s.chaptersCount} chương
+                          </div>
+                        </div>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <div className="w-full border-b border-rimuru-200 bg-rimuru-100/70 px-2.5 py-1 text-[11px] sm:px-5 sm:py-1.5 sm:text-xs lg:px-8 dark:border-rimuru-700 dark:bg-rimuru-900">
@@ -1424,7 +1534,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
           {genreOpen && (
             <div className="grid grid-cols-2 gap-1 pl-6 pr-2 pb-1">
               {(tags.length ? tags : DEMO_GENRES).slice(0, 12).map((g) => (
-                <button key={g} type="button" onClick={() => go(`/?genre=${encodeURIComponent(g)}`)} className="truncate rounded-tag border border-rimuru-200 px-2 py-1 text-left text-[11px] hover:bg-rimuru-100 dark:border-rimuru-800 dark:hover:bg-rimuru-800">
+                <button key={g} type="button" onClick={() => go(`/browse?tag=${encodeURIComponent(g)}`)} className="truncate rounded-tag border border-rimuru-200 px-2 py-1 text-left text-[11px] hover:bg-rimuru-100 dark:border-rimuru-800 dark:hover:bg-rimuru-800">
                   {g}
                 </button>
               ))}
@@ -1444,7 +1554,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
                 <div className="px-2 py-1 text-[11px] opacity-65">Mua truyện để mở khóa tác giả</div>
               ) : (
                 unlockedAuthors.map((a) => (
-                  <button key={a} type="button" onClick={() => go(`/?author=${encodeURIComponent(a)}`)} className="rounded-tag border border-rimuru-200 px-2 py-1 text-left text-[11px] hover:bg-rimuru-100 dark:border-rimuru-800 dark:hover:bg-rimuru-800">
+                  <button key={a} type="button" onClick={() => go(`/browse?author=${encodeURIComponent(a)}`)} className="rounded-tag border border-rimuru-200 px-2 py-1 text-left text-[11px] hover:bg-rimuru-100 dark:border-rimuru-800 dark:hover:bg-rimuru-800">
                     {a}
                   </button>
                 ))
@@ -1462,6 +1572,10 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">TRUYỆN</div>
+          <button type="button" onClick={() => go('/browse')} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
+            <LayoutGrid className="h-4 w-4" strokeWidth={1.9} />
+            <span>Tủ truyện</span>
+          </button>
           <button type="button" onClick={goRandomStory} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
             <Shuffle className="h-4 w-4" strokeWidth={1.9} />
             <span>Truyện ngẫu nhiên</span>
@@ -1494,7 +1608,7 @@ function SideMenu({ open, onClose, onOpenRanking, onOpenAuth, onOpenCheckin, onO
           </button>
 
           <div className="border-b border-rimuru-200 pb-1 pt-3 text-[10px] tracking-wider text-rimuru-500 dark:border-rimuru-800">CÁ NHÂN</div>
-          <button type="button" onClick={() => { onClose(); onOpenAuth(); }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
+          <button type="button" onClick={() => { if (customer) go('/profile'); else { onClose(); onOpenAuth(); } }} className="flex w-full items-center gap-2.5 rounded-btn px-3 py-2 hover:bg-rimuru-100 dark:hover:bg-rimuru-800">
             <User className="h-4 w-4" strokeWidth={1.9} />
             <span>Trang cá nhân</span>
           </button>
@@ -2204,15 +2318,15 @@ function getVnCheckinToday() {
   return { today: `${y}-${m}-${d}`, slot, weekKey };
 }
 
-function BackToTopButton({ hasCheckin }) {
+function BackToTopButton() {
   const location = useLocation();
   const [showTop, setShowTop] = useState(false);
   const [showBottom, setShowBottom] = useState(false);
 
-  const isReader = location.pathname.startsWith('/read/');
+  const isHome = location.pathname === '/';
 
   useEffect(() => {
-    if (isReader) return undefined;
+    if (!isHome) return undefined;
     const onScroll = () => {
       const y = window.scrollY;
       const docH = document.documentElement.scrollHeight;
@@ -2227,19 +2341,17 @@ function BackToTopButton({ hasCheckin }) {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, [isReader, location.pathname]);
+  }, [isHome, location.pathname]);
 
-  if (isReader) return null;
+  if (!isHome) return null;
 
-  const posClass = hasCheckin
-    ? 'bottom-[116px] right-3 sm:bottom-[134px] sm:right-4'
-    : 'bottom-16 right-3 sm:right-4';
+  const posClass = 'bottom-3 right-3 sm:bottom-4 sm:right-4';
 
   const btnCls =
     'grid h-10 w-10 place-items-center rounded-full border border-rimuru-200 bg-white/95 text-rimuru-600 shadow-md backdrop-blur transition-all duration-200 hover:border-rimuru-500 hover:bg-rimuru-500 hover:text-white dark:border-rimuru-800 dark:bg-rimuru-900/95 dark:text-rimuru-300';
 
   return (
-    <div className={`fixed ${posClass} z-40 flex flex-col gap-1.5`}>
+    <div className={`fixed ${posClass} z-10 flex flex-col gap-1.5`}>
       <button
         type="button"
         aria-label="Lên đầu trang"
@@ -2511,7 +2623,9 @@ function CheckinFloatingButton({ onOpen, claimedToday }) {
 
 function WebSettingsModal({ open, onClose, pwaPrompt, pwaInstalled, onInstallPwa }) {
   const { customer } = useAuth();
+  const { dark, toggleTheme } = useTheme();
   const { settings, syncMsg, updateSettings, resetSettings } = useWebSettings();
+  const [activeTab, setActiveTab] = useState('theme');
   const [uploadErr, setUploadErr] = useState('');
   const [compressing, setCompressing] = useState(false);
   const [bgLinkInput, setBgLinkInput] = useState('');
@@ -2602,218 +2716,364 @@ function WebSettingsModal({ open, onClose, pwaPrompt, pwaInstalled, onInstallPwa
     }
   };
 
-  const activeBgLabel = WEB_BG_COLORS.find((c) => c.id === settings.bg)?.label || 'Mặc định';
+  const activeBgObj = WEB_BG_COLORS.find((c) => c.id === settings.bg) || WEB_BG_COLORS[0];
+  const activeBgLabel = activeBgObj?.label || 'Mặc định';
+  const activeFontLabel = WEB_FONTS.find((f) => f.id === settings.font)?.label || 'Font mặc định';
+
+  const tabs = [
+    { id: 'theme', label: 'Giao diện', Icon: Palette },
+    { id: 'bg', label: 'Ảnh nền', Icon: ImageIcon },
+    { id: 'system', label: 'Thông báo', Icon: Bell },
+  ];
 
   return (
-    <SimpleModal open={open} title="Cài đặt web" onClose={onClose}>
-      <div className="space-y-3.5">
-        <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/35">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <span className="font-bold">Màu chủ đề & nền web</span>
-            <span className="text-[11px] font-semibold text-rimuru-600 dark:text-rimuru-300">{activeBgLabel}</span>
-          </div>
-          <div className="grid grid-cols-4 gap-2.5 p-0.5 sm:grid-cols-7">
-            {WEB_BG_COLORS.map((c) => {
-              const active = settings.bg === c.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  title={c.label}
-                  aria-label={c.label}
-                  onClick={() => updateSettings({ bg: c.id })}
-                  style={{ backgroundColor: c.light || '#f3f9ff' }}
-                  className={`flex h-10 w-full items-center justify-center rounded-btn border-2 border-white shadow-sm ${
-                    active ? 'ring-2 ring-rimuru-500 ring-offset-1 dark:ring-offset-rimuru-900' : 'ring-1 ring-rimuru-200 dark:ring-rimuru-700'
-                  }`}
-                >
-                  {active && (
-                    <span className="grid h-5 w-5 place-items-center rounded-full bg-rimuru-600 text-[10px] font-bold text-white shadow">
-                      ✓
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+    <SimpleModal open={open} title="Cài đặt web" headerIcon={<Settings className="h-4 w-4 text-rimuru-500" />} onClose={onClose}>
+      <div className="min-w-0 space-y-3">
+        <div className="grid grid-cols-3 gap-1.5 rounded-btn border border-rimuru-200 bg-rimuru-50 p-1 dark:border-rimuru-700 dark:bg-rimuru-800/50">
+          {tabs.map((t) => {
+            const TabIcon = t.Icon;
+            const isActive = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`flex min-w-0 items-center justify-center gap-1.5 rounded-btn px-1.5 py-2 text-[11px] font-bold transition-colors ${
+                  isActive
+                    ? 'bg-rimuru-500 text-white shadow-sm'
+                    : 'text-rimuru-700 hover:bg-white dark:text-rimuru-200 dark:hover:bg-rimuru-800'
+                }`}
+              >
+                <TabIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/35">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-bold">Ảnh nền có sẵn</span>
-            <span className="text-[11px] opacity-65">{WEB_PRESET_IMAGES.length + 1} mẫu</span>
-          </div>
-          <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto p-0.5">
-            <button
-              type="button"
-              onClick={() => updateSettings({ image: '' })}
-              className={`group relative overflow-hidden rounded-btn border bg-white text-left dark:bg-rimuru-900 ${
-                !settings.image
-                  ? 'border-rimuru-500 ring-2 ring-rimuru-400'
-                  : 'border-rimuru-200 dark:border-rimuru-700'
-              }`}
-            >
-              <div className="aspect-[4/3] w-full overflow-hidden bg-rimuru-200 dark:bg-rimuru-800" />
-              <div className="truncate px-1 py-1 text-center text-[10px] font-semibold">Mẫu 1</div>
-            </button>
-            {WEB_PRESET_IMAGES.map((url, idx) => {
-              const active = settings.image === url;
-              return (
+        {activeTab === 'theme' && (
+          <div className="animate-rm-tab min-w-0 space-y-3">
+            <div className="flex items-center justify-between gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 px-3 py-2.5 dark:border-rimuru-700 dark:bg-rimuru-800/40">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  style={{
+                    backgroundColor: (dark ? activeBgObj.dark : activeBgObj.light) || (dark ? '#0c1927' : '#f0f7fd'),
+                  }}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-btn border border-rimuru-300 shadow-sm dark:border-rimuru-600"
+                >
+                  <span
+                    style={{ backgroundColor: activeBgObj.accent }}
+                    className="h-3 w-3 rounded-full ring-2 ring-white/90 dark:ring-rimuru-900"
+                  />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-[11px] font-bold text-rimuru-800 dark:text-rimuru-100">
+                    {activeBgLabel} · {dark ? 'Tối' : 'Sáng'}
+                  </div>
+                  <div className="truncate text-[10px] opacity-70">{activeFontLabel}</div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-tag border border-rimuru-200 bg-white px-2 py-0.5 text-[10px] font-bold text-rimuru-600 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-300">
+                Đồng bộ web
+              </span>
+            </div>
+
+            <div className="rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="font-bold">Chế độ hiển thị</span>
+                <span className="text-[11px] opacity-70">{dark ? 'Nền tối dịu mắt' : 'Nền sáng rõ nét'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <button
-                  key={url}
                   type="button"
-                  onClick={() => updateSettings({ image: url })}
+                  onClick={() => { if (dark) toggleTheme(); }}
+                  className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-btn border px-3 py-1.5 font-bold ${
+                    !dark
+                      ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                      : 'border-rimuru-200 bg-rimuru-50/70 text-rimuru-700 hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-200'
+                  }`}
+                >
+                  <Sun className="h-4 w-4 shrink-0" />
+                  <span>Chế độ Sáng</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { if (!dark) toggleTheme(); }}
+                  className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-btn border px-3 py-1.5 font-bold ${
+                    dark
+                      ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                      : 'border-rimuru-200 bg-rimuru-50/70 text-rimuru-700 hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-200'
+                  }`}
+                >
+                  <Moon className="h-4 w-4 shrink-0" />
+                  <span>Chế độ Tối</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold">Màu chủ đề & nền web</span>
+                <span className="text-[11px] font-semibold text-rimuru-600 dark:text-rimuru-300">{activeBgLabel}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {WEB_BG_COLORS.map((c) => {
+                  const active = settings.bg === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => updateSettings({ bg: c.id })}
+                      className={`flex min-w-0 items-center gap-2 rounded-btn border px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? 'border-rimuru-500 bg-rimuru-50 text-rimuru-700 ring-1 ring-rimuru-500 dark:bg-rimuru-800/80 dark:text-rimuru-100'
+                          : 'border-rimuru-200 bg-white hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-900/80'
+                      }`}
+                    >
+                      <span
+                        style={{ backgroundColor: (dark ? c.dark : c.light) || (dark ? '#182433' : '#f3f9ff') }}
+                        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-btn border border-rimuru-200 shadow-sm dark:border-rimuru-600"
+                      >
+                        {active ? (
+                          <Check className="h-3.5 w-3.5 text-rimuru-600 dark:text-rimuru-300" strokeWidth={2.5} />
+                        ) : (
+                          <span style={{ backgroundColor: c.accent }} className="h-2.5 w-2.5 rounded-full" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{c.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="min-w-0 rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="font-bold" htmlFor="rm-web-font">Font chữ website</label>
+                <span className="truncate text-[11px] opacity-70">{activeFontLabel}</span>
+              </div>
+              <select
+                id="rm-web-font"
+                value={settings.font}
+                onChange={(e) => updateSettings({ font: e.target.value })}
+                className="min-h-[40px] w-full min-w-0 rounded-btn border border-rimuru-200 bg-rimuru-50/70 px-3 py-2 outline-none focus:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
+              >
+                {WEB_FONTS.map((f) => (
+                  <option key={f.id} value={f.id}>{f.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'bg' && (
+          <div className="animate-rm-tab min-w-0 space-y-3">
+            <div className="min-w-0 space-y-2.5 rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold">Ảnh nền tùy chỉnh</span>
+                {settings.image ? (
+                  <span className="rounded-tag bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                    Đang bật ảnh nền
+                  </span>
+                ) : (
+                  <span className="text-[11px] opacity-65">Đang dùng nền màu trơn</span>
+                )}
+              </div>
+
+              {settings.image && (
+                <div className="flex items-center gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-2 dark:border-rimuru-700 dark:bg-rimuru-900">
+                  <img src={settings.image} alt="Ảnh nền hiện tại" className="h-12 w-16 shrink-0 rounded-btn object-cover" />
+                  <div className="min-w-0 flex-1 text-[11px] opacity-80">Ảnh nền hiện đang áp dụng cho toàn bộ trang.</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgLinkInput('');
+                      updateSettings({ image: '' });
+                    }}
+                    className="shrink-0 rounded-btn border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-600 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+                  >
+                    Bỏ ảnh
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-btn bg-rimuru-500 px-3 py-1.5 text-center font-semibold text-white hover:bg-rimuru-600">
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span>{compressing ? 'Đang xử lý ảnh...' : 'Chọn ảnh từ máy'}</span>
+                  <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" disabled={compressing} />
+                </label>
+                <button
+                  type="button"
+                  disabled={!settings.image}
+                  onClick={() => {
+                    setBgLinkInput('');
+                    updateSettings({ image: '' });
+                  }}
+                  className="min-h-[38px] rounded-btn border border-rimuru-200 bg-rimuru-50/70 px-3 py-1.5 font-semibold hover:border-rimuru-500 disabled:opacity-45 dark:border-rimuru-700 dark:bg-rimuru-900"
+                >
+                  Dùng nền màu trơn
+                </button>
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row">
+                <input
+                  type="url"
+                  value={bgLinkInput}
+                  onChange={(e) => setBgLinkInput(e.target.value)}
+                  placeholder="Hoặc dán link ảnh https://..."
+                  className="min-h-[38px] min-w-0 flex-1 rounded-btn border border-rimuru-200 bg-rimuru-50/70 px-3 py-1.5 text-xs outline-none focus:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = bgLinkInput.trim();
+                    if (!url) return;
+                    if (!url.startsWith('https://')) {
+                      setUploadErr('Đường dẫn ảnh cần bắt đầu bằng https://');
+                      return;
+                    }
+                    setUploadErr('');
+                    updateSettings({ image: url });
+                    setBgLinkInput('');
+                  }}
+                  className="flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-btn border border-rimuru-300 bg-white px-3.5 py-1.5 font-semibold text-rimuru-700 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-200"
+                >
+                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Áp dụng link</span>
+                </button>
+              </div>
+              {uploadErr && <div className="text-[11px] font-semibold text-red-500">{uploadErr}</div>}
+            </div>
+
+            <div className="rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="font-bold">Kho ảnh nền có sẵn</span>
+                <span className="text-[11px] opacity-65">{WEB_PRESET_IMAGES.length + 1} mẫu</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ image: '' })}
                   className={`group relative overflow-hidden rounded-btn border bg-white text-left dark:bg-rimuru-900 ${
-                    active
+                    !settings.image
                       ? 'border-rimuru-500 ring-2 ring-rimuru-400'
                       : 'border-rimuru-200 dark:border-rimuru-700'
                   }`}
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-rimuru-100 dark:bg-rimuru-800">
-                    <img
-                      src={url}
-                      alt={`Ảnh nền ${idx + 2}`}
-                      loading="lazy"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                    />
+                  <div className="grid aspect-[4/3] w-full place-items-center bg-rimuru-100 text-[11px] font-semibold text-rimuru-600 dark:bg-rimuru-800 dark:text-rimuru-300">
+                    Nền trơn
                   </div>
-                  <div className="truncate px-1 py-1 text-center text-[10px] font-semibold">Mẫu {idx + 2}</div>
+                  <div className="truncate px-1.5 py-1 text-center text-[10px] font-semibold">Mẫu 1 (Mặc định)</div>
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/35">
-          <div className="font-bold">Ảnh nền riêng của bạn</div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            <label className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-btn bg-rimuru-500 px-3 py-2 text-center font-semibold text-white hover:bg-rimuru-600">
-              <span>{compressing ? 'Đang xử lý ảnh...' : 'Chọn ảnh từ máy'}</span>
-              <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" disabled={compressing} />
-            </label>
-            <button
-              type="button"
-              disabled={!settings.image}
-              onClick={() => {
-                setBgLinkInput('');
-                updateSettings({ image: '' });
-              }}
-              className="min-h-[40px] rounded-btn border border-rimuru-200 bg-white px-3 py-2 font-semibold hover:border-rimuru-500 disabled:opacity-45 dark:border-rimuru-700 dark:bg-rimuru-900"
-            >
-              Bỏ ảnh nền
-            </button>
-          </div>
-          <div className="flex gap-1.5">
-            <input
-              type="url"
-              value={bgLinkInput}
-              onChange={(e) => setBgLinkInput(e.target.value)}
-              placeholder="Hoặc dán đường dẫn ảnh nền..."
-              className="min-w-0 flex-1 rounded-btn border border-rimuru-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const url = bgLinkInput.trim();
-                if (!url) return;
-                if (!url.startsWith('https://')) {
-                  setUploadErr('Đường dẫn ảnh cần bắt đầu bằng https://');
-                  return;
-                }
-                setUploadErr('');
-                updateSettings({ image: url });
-                setBgLinkInput('');
-              }}
-              className="shrink-0 rounded-btn border border-rimuru-300 bg-white px-3 py-2 font-semibold text-rimuru-700 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-200"
-            >
-              Áp dụng
-            </button>
-          </div>
-          {uploadErr && <div className="text-[11px] font-semibold text-red-500">{uploadErr}</div>}
-          {syncMsg && <div className="text-[11px] opacity-75">{syncMsg}</div>}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div className="flex flex-col justify-between gap-2 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/35">
-            <div>
-              <div className="font-bold">Thông báo trình duyệt</div>
-              <div className="mt-0.5 text-[11px] opacity-70">Nhận báo duyệt nạp, quà VIP, trả lời bình luận.</div>
+                {WEB_PRESET_IMAGES.map((url, idx) => {
+                  const active = settings.image === url;
+                  return (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => updateSettings({ image: url })}
+                      className={`group relative overflow-hidden rounded-btn border bg-white text-left dark:bg-rimuru-900 ${
+                        active
+                          ? 'border-rimuru-500 ring-2 ring-rimuru-400'
+                          : 'border-rimuru-200 dark:border-rimuru-700'
+                      }`}
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-rimuru-100 dark:bg-rimuru-800">
+                        <img
+                          src={url}
+                          alt={`Ảnh nền ${idx + 2}`}
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="truncate px-1.5 py-1 text-center text-[10px] font-semibold">Mẫu {idx + 2}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            {!isBrowserNotifySupported() ? (
-              <div className="text-[11px] opacity-70">Trình duyệt chưa hỗ trợ.</div>
-            ) : (
-              <div className="flex gap-1.5">
+          </div>
+        )}
+
+        {activeTab === 'system' && (
+          <div className="animate-rm-tab min-w-0 space-y-3">
+            <div className="flex flex-col justify-between gap-2.5 rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div>
+                <div className="font-bold">Thông báo trình duyệt</div>
+                <div className="mt-0.5 text-[11px] opacity-70">Nhận báo duyệt nạp, quà VIP, truyện/chương mới và trả lời bình luận.</div>
+              </div>
+              {!isBrowserNotifySupported() ? (
+                <div className="text-[11px] opacity-70">Trình duyệt hiện tại chưa hỗ trợ Web Notification.</div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleNotifySetting}
+                    className={`min-h-[38px] flex-1 rounded-btn px-3 py-1.5 text-[11px] font-bold ${
+                      notifyEnabled && notifyPerm === 'granted'
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-rimuru-500 text-white hover:bg-rimuru-600'
+                    }`}
+                  >
+                    {notifyEnabled && notifyPerm === 'granted' ? 'Đang bật (Nhấn để tắt)' : 'Bật thông báo'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTestNotify}
+                    className="min-h-[38px] shrink-0 rounded-btn border border-rimuru-300 bg-rimuru-50/70 px-3 py-1.5 text-[11px] font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
+                  >
+                    Gửi thử
+                  </button>
+                </div>
+              )}
+              {notifyMsg && <div className="text-[11px] font-semibold text-rimuru-600 dark:text-rimuru-300">{notifyMsg}</div>}
+            </div>
+
+            <div className="flex flex-col justify-between gap-2.5 rounded-btn border border-rimuru-200 bg-white p-3 dark:border-rimuru-700 dark:bg-rimuru-800/30">
+              <div>
+                <div className="font-bold">Cài đặt ứng dụng (PWA)</div>
+                <div className="mt-0.5 text-[11px] opacity-70">Cài Mini Meow lên màn hình chính để mở nhanh và đọc mượt hơn.</div>
+              </div>
+              {pwaInstalled ? (
+                <div className="flex items-center justify-center gap-1.5 rounded-btn border border-emerald-300 bg-emerald-50 px-3 py-2 text-center text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Đã cài đặt ứng dụng</span>
+                </div>
+              ) : pwaPrompt ? (
                 <button
                   type="button"
-                  onClick={handleToggleNotifySetting}
-                  className={`flex-1 rounded-btn px-2.5 py-2 text-[11px] font-bold ${
-                    notifyEnabled && notifyPerm === 'granted'
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                      : 'bg-rimuru-500 text-white hover:bg-rimuru-600'
-                  }`}
+                  onClick={() => onInstallPwa?.()}
+                  className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-btn bg-rimuru-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rimuru-600"
                 >
-                  {notifyEnabled && notifyPerm === 'granted' ? 'Đang bật (Tắt)' : 'Bật thông báo'}
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Cài đặt ứng dụng ngay</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleTestNotify}
-                  className="shrink-0 rounded-btn border border-rimuru-300 bg-white px-2.5 py-2 text-[11px] font-semibold hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
-                >
-                  Gửi thử
-                </button>
-              </div>
-            )}
-            {notifyMsg && <div className="text-[10px] font-semibold text-rimuru-600 dark:text-rimuru-300">{notifyMsg}</div>}
-          </div>
-
-          <div className="flex flex-col justify-between gap-2 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/35">
-            <div>
-              <div className="font-bold">Ứng dụng</div>
-              <div className="mt-0.5 text-[11px] opacity-70">Cài Mini Meow lên màn hình chính đọc mượt như App.</div>
+              ) : (
+                <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/60 px-3 py-2 text-[11px] leading-relaxed opacity-85 dark:border-rimuru-700 dark:bg-rimuru-900">
+                  • <b>iOS Safari:</b> bấm biểu tượng <b>Chia sẻ</b> → <b>Thêm vào MH chính</b>.
+                  <br />
+                  • <b>Android / PC:</b> mở menu trình duyệt → <b>Cài đặt ứng dụng</b>.
+                </div>
+              )}
             </div>
-            {pwaInstalled ? (
-              <div className="rounded-btn border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-center text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                ✓ Đã cài đặt ứng dụng
-              </div>
-            ) : pwaPrompt ? (
-              <button
-                type="button"
-                onClick={() => onInstallPwa?.()}
-                className="w-full rounded-btn bg-rimuru-500 px-3 py-2 text-[11px] font-bold text-white hover:bg-rimuru-600"
-              >
-                📲 Cài đặt ứng dụng
-              </button>
-            ) : (
-              <div className="rounded-btn border border-rimuru-200 bg-white px-2.5 py-1.5 text-[10px] opacity-80 dark:border-rimuru-700 dark:bg-rimuru-900">
-                iOS Safari: bấm <b>Chia sẻ</b> → <b>Thêm vào MH chính</b>. Android/PC: mở menu trình duyệt → <b>Cài đặt ứng dụng</b>.
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-1 items-end gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/60 p-3 sm:grid-cols-[1fr_auto] dark:border-rimuru-700 dark:bg-rimuru-800/35">
-          <div>
-            <label className="mb-1.5 block font-bold" htmlFor="rm-web-font">Font chữ website</label>
-            <select
-              id="rm-web-font"
-              value={settings.font}
-              onChange={(e) => updateSettings({ font: e.target.value })}
-              className="min-h-[42px] w-full rounded-btn border border-rimuru-200 bg-white px-3 py-2 outline-none focus:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900"
-            >
-              {WEB_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>{f.label}</option>
-              ))}
-            </select>
+        <div className="flex flex-col gap-2 border-t border-rimuru-200 pt-3 sm:flex-row sm:items-center sm:justify-between dark:border-rimuru-800">
+          <div className="min-w-0 text-[11px] opacity-75">
+            {syncMsg || 'Thay đổi được lưu tự động.'}
           </div>
           <button
             type="button"
             onClick={resetSettings}
-            className="min-h-[42px] rounded-btn border border-rimuru-300 bg-rimuru-100 px-4 py-2.5 font-bold text-rimuru-700 hover:bg-rimuru-200 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
+            className="flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-btn border border-rimuru-300 bg-rimuru-50 px-3.5 py-1.5 font-bold text-rimuru-700 hover:bg-rimuru-100 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
           >
-            Khôi phục mặc định
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Khôi phục mặc định</span>
           </button>
         </div>
       </div>
@@ -2914,25 +3174,35 @@ function RankingModal({ open, onClose, topStories }) {
   );
 }
 
-function SimpleModal({ open, title, onClose, children }) {
+function SimpleModal({ open, title, headerIcon = null, onClose, children }) {
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 backdrop-blur-[1px] transition-opacity duration-200 sm:p-4 ${
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 transition-opacity duration-150 sm:items-center sm:p-4 ${
         open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
       }`}
       onClick={onClose}
     >
       <div
-        className={`flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-card border border-rimuru-200 bg-white text-xs transition-all duration-300 ease-[cubic-bezier(0.34,1.22,0.64,1)] dark:border-rimuru-800 dark:bg-rimuru-900 ${
-          open ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-95 opacity-0'
+        className={`flex max-h-[90dvh] w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-t-[10px] border border-rimuru-200 bg-white text-xs shadow-xl transition-all duration-150 ease-out sm:rounded-[10px] dark:border-rimuru-700 dark:bg-rimuru-900 ${
+          open ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-3 sm:translate-y-1 sm:scale-[0.98] opacity-0'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-rimuru-200 px-4 py-3 sm:px-5 dark:border-rimuru-800">
-          <strong className="text-sm">{title}</strong>
-          <button type="button" onClick={onClose} className="rounded-btn border border-rimuru-200 px-2.5 py-1 dark:border-rimuru-800">Đóng</button>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rimuru-200 bg-rimuru-50/70 px-4 py-3 sm:px-5 dark:border-rimuru-800 dark:bg-rimuru-900">
+          <div className="flex min-w-0 items-center gap-2">
+            {headerIcon}
+            <strong className="min-w-0 truncate text-sm text-rimuru-800 dark:text-rimuru-100">{title}</strong>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={onClose}
+            className="shrink-0 rounded-btn border border-rimuru-200 bg-white p-1.5 text-rimuru-600 hover:border-rimuru-400 hover:bg-rimuru-50 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+        <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3.5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4">
           {children}
         </div>
       </div>
@@ -2940,8 +3210,9 @@ function SimpleModal({ open, title, onClose, children }) {
   );
 }
 
-function AnimatedRoutes({ onOpenGame }) {
+function AnimatedRoutes({ onOpenGame, onOpenAuth, stories = [], recentChapters = [] }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -2949,23 +3220,70 @@ function AnimatedRoutes({ onOpenGame }) {
     if (!el) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     animate(el, {
-      opacity: [0, 1],
-      translateY: [10, 0],
-      ease: spring({ bounce: 0.12, duration: 360 }),
+      opacity: [0.65, 1],
+      translateY: [4, 0],
+      duration: 150,
+      ease: 'outQuad',
       onComplete: () => {
         el.style.removeProperty('transform');
       },
     });
   }, [location.pathname]);
 
+  useEffect(() => {
+    const cleanRoute = location.pathname.replace(/^\/+|\/+$/g, '');
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'SYNC_ROUTE_OUT', route: cleanRoute }, '*');
+      } catch {}
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onParentMsg = (e) => {
+      if (!e.data || typeof e.data !== 'object') return;
+      let incoming = '';
+      if (e.data.type === 'SYNC_ROUTE_IN') {
+        incoming = String(e.data.path || e.data.route || '').trim();
+      } else if (e.data.type === 'SYNC_HASH_IN') {
+        incoming = String(e.data.hash || '').replace(/^#\/?/, '').trim();
+      } else {
+        return;
+      }
+      const nextPath = incoming ? `/${incoming.replace(/^\/+|\/+$/g, '')}` : '/';
+      if (nextPath && nextPath !== location.pathname) {
+        navigate(nextPath);
+      }
+    };
+    window.addEventListener('message', onParentMsg);
+    return () => window.removeEventListener('message', onParentMsg);
+  }, [location.pathname, navigate]);
+
+  const showBackBar = location.pathname !== '/';
+
   return (
     <div ref={containerRef} key={location.pathname}>
+      {showBackBar && (
+        <div className="mb-3 flex items-center">
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
+            className="inline-flex items-center gap-1.5 rounded-btn border border-rimuru-200 bg-white px-3 py-1.5 text-xs font-bold text-rimuru-700 hover:border-rimuru-500 dark:border-rimuru-700 dark:bg-rimuru-900 dark:text-rimuru-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Quay lại</span>
+          </button>
+        </div>
+      )}
       <Suspense fallback={<div className="py-12 text-center text-xs opacity-70">Đang tải trang...</div>}>
         <Routes location={location}>
           <Route path="/" element={<HomePage onOpenGame={onOpenGame} />} />
           <Route path="/story/:storyId" element={<StoryDetailPage />} />
           <Route path="/read/:storyId/:chapterId" element={<ChapterReadPage />} />
           <Route path="/wallet" element={<WalletPage />} />
+          <Route path="/profile" element={<ProfilePage onOpenAuth={onOpenAuth} onOpenGame={onOpenGame} stories={stories} />} />
+          <Route path="/browse" element={<BrowsePage />} />
+          <Route path="/notifications" element={<NotificationsPage stories={stories} recentChapters={recentChapters} />} />
           <Route path="/editor" element={<EditorStudioPage />} />
           <Route path="/admin/*" element={<AdminLayout />} />
           <Route path="*" element={<HomePage onOpenGame={onOpenGame} />} />
@@ -2984,10 +3302,12 @@ function AppShell() {
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
   const [webSettingsOpen, setWebSettingsOpen] = useState(false);
+  const [gateReady, setGateReady] = useState(false);
   const [claimedToday, setClaimedToday] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [chatRooms, setChatRooms] = useState([]);
   const [allStories, setAllStories] = useState([]);
+  const [recentChapters, setRecentChapters] = useState([]);
   const [allTags, setAllTags] = useState([]);
   const [topStories, setTopStories] = useState([]);
   const [siteAssets, setSiteAssets] = useState({});
@@ -3065,16 +3385,46 @@ function AppShell() {
         setChatRooms(d.chatRooms || []);
       })
       .catch(() => {});
-    fetchHomeData()
-      .then((d) => {
-        setAllStories(d.stories || []);
-        setAllTags(d.tags || []);
-        setSiteAssets(d.assets || {});
-        const sorted = [...(d.stories || [])].sort((a, b) => (b.totalViews || 0) - (a.totalViews || 0)).slice(0, 10);
-        setTopStories(sorted);
-      })
-      .catch(() => {});
+    const syncHome = () =>
+      fetchHomeData()
+        .then((d) => {
+          setAllStories(d.stories || []);
+          setRecentChapters(d.recentChapters || []);
+          setAllTags(d.tags || []);
+          setSiteAssets(d.assets || {});
+          const sorted = [...(d.stories || [])].sort((a, b) => (b.totalViews || 0) - (a.totalViews || 0)).slice(0, 10);
+          setTopStories(sorted);
+        })
+        .catch(() => {});
+    syncHome();
+    const bgTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!isBrowserNotifyEnabled() || getBrowserNotifyPermission() !== 'granted') return;
+      clearStoryCache('home_data');
+      syncHome();
+    }, 60000);
+    return () => clearInterval(bgTimer);
   }, []);
+
+  useEffect(() => {
+    const activeLogo = siteAssets.header || siteAssets.login || DEFAULT_SITE_LOGO;
+    const iconEl = document.querySelector("link[rel='icon']");
+    const appleEl = document.querySelector("link[rel='apple-touch-icon']");
+    const ogImgEl = document.querySelector("meta[property='og:image']");
+    const twImgEl = document.querySelector("meta[name='twitter:image']");
+    if (iconEl) iconEl.setAttribute('href', activeLogo);
+    if (appleEl) appleEl.setAttribute('href', activeLogo);
+    if (ogImgEl) ogImgEl.setAttribute('content', activeLogo);
+    if (twImgEl) twImgEl.setAttribute('content', activeLogo);
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage(
+          { type: 'SYNC_SITE_META', title: document.title, icon: activeLogo },
+          '*'
+        );
+      } catch {}
+    }
+  }, [siteAssets.header, siteAssets.login]);
 
   return (
     <div style={rootStyle} className="relative min-h-screen w-full overflow-x-clip bg-rimuru-50 text-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
@@ -3093,11 +3443,17 @@ function AppShell() {
           chatRooms={chatRooms}
           onRoomsChange={setChatRooms}
           stories={allStories}
+          recentChapters={recentChapters}
           headerLogo={siteAssets.header || ''}
         />
 
         <main className="mx-auto w-full max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-4 lg:px-8">
-          <AnimatedRoutes onOpenGame={() => setGameOpen(true)} />
+          <AnimatedRoutes
+            onOpenGame={() => setGameOpen(true)}
+            onOpenAuth={() => setAuthOpen(true)}
+            stories={allStories}
+            recentChapters={recentChapters}
+          />
         </main>
       </div>
 
@@ -3136,14 +3492,14 @@ function AppShell() {
         pwaInstalled={pwaInstalled}
         onInstallPwa={handleInstallPwa}
       />
-      <AgeGateModal logo={siteAssets.header || ''} />
+      <AgeGateModal logo={siteAssets.header || ''} onReadyChange={setGateReady} />
       <R2QuotaConfirmModal />
-      <MusicPlayer />
+      <MusicPlayer gateReady={gateReady} />
     </div>
   );
 }
 
-function AgeGateModal({ logo = '' }) {
+function AgeGateModal({ logo = '', onReadyChange }) {
   const [verified, setVerified] = useState(() => {
     try {
       return sessionStorage.getItem('meow_age_verified_v2') === '1';
@@ -3160,7 +3516,13 @@ function AgeGateModal({ logo = '' }) {
   const turnstileCfg = useTurnstileConfig();
 
   const needsBotCheck = turnstileCfg.enabled && !hasGate;
-  if (verified && !needsBotCheck) return null;
+  const gateOpen = !(verified && !needsBotCheck);
+
+  useEffect(() => {
+    onReadyChange?.(!gateOpen);
+  }, [gateOpen, onReadyChange]);
+
+  if (!gateOpen) return null;
 
   const confirmEntry = async () => {
     setGateErr('');

@@ -25,9 +25,20 @@ export function setHumanGateToken(token) {
   } catch {}
 }
 
+const EDITOR_SHARED_ADMIN_PATHS = new Set([
+  '/admin/story/save',
+  '/admin/chapter/save',
+  '/admin/chapter/delete',
+  '/admin/pricing/bulk',
+  '/admin/chapter',
+  '/admin/chapters/export',
+]);
+
 async function requestJson(method, path, body, token) {
   const headers = {};
-  const authToken = token || (!path.startsWith('/admin/') ? getCustomerToken() : '');
+  const cleanPath = String(path || '').split('?')[0];
+  const allowCustomerAuth = !cleanPath.startsWith('/admin/') || EDITOR_SHARED_ADMIN_PATHS.has(cleanPath);
+  const authToken = token || (allowCustomerAuth ? getCustomerToken() : '');
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const gateToken = getHumanGateToken();
   if (gateToken) headers['X-Meow-Gate'] = gateToken;
@@ -87,6 +98,8 @@ export const workerApi = {
   saveBgm: (url, token) => postJson('/admin/bgm', { url }, token),
   updateProfile: (payload) => postJson('/customer/update-profile', payload),
   changeIdentity: (payload) => postJson('/customer/change-identity', payload),
+  deleteAccount: (customerId, confirmText) =>
+    postJson('/customer/delete-account', { customerId, confirmText }),
   redeemVoucher: (customerId, code, turnstileToken = '') =>
     postJson('/wallet/redeem', { customerId, code, turnstileToken }),
   donateToEditor: (payload) => postJson('/wallet/donate', payload),
@@ -115,6 +128,8 @@ export const workerApi = {
   publicHome: () => getWorkerJson('/public/home'),
   publicRecentComments: () => getWorkerJson('/public/recent-comments'),
   publicRanking: () => getWorkerJson('/public/ranking'),
+  storyWords: (storyId) =>
+    getWorkerJson(`/public/story-words?storyId=${encodeURIComponent(storyId)}`),
   customerMe: (customerId) =>
     getWorkerJson(`/customer/me${customerId ? `?customerId=${encodeURIComponent(customerId)}` : ''}`),
   customerNotifications: () => getWorkerJson('/customer/notifications'),
@@ -150,6 +165,8 @@ export const workerApi = {
       `/admin/chapter?storyId=${encodeURIComponent(storyId)}&chapterId=${encodeURIComponent(chapterId)}`,
       token
     ),
+  exportChapters: (storyId, token) =>
+    getWorkerJson(`/admin/chapters/export?storyId=${encodeURIComponent(storyId)}`, token),
   checkinStatus: (customerId) =>
     getWorkerJson(`/checkin/status${customerId ? `?customerId=${encodeURIComponent(customerId)}` : ''}`),
   getWebSettings: (customerId) =>

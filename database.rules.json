@@ -50,6 +50,11 @@
       ".read": true,
       ".write": false
     },
+    "meowDeletedAccounts": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["expiresAt", "deletedAt"]
+    },
     "stories": {
       ".read": false,
       ".write": false,

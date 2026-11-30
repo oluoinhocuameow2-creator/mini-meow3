@@ -356,6 +356,36 @@ function buildR2ObjectKey({ folder, itemId, customerId, room, isAdmin }) {
   return { key: `${safeFolder}/${safeItem}.webp`, versioned: false };
 }
 
+const DEFAULT_SITE_LOGO_URL =
+  'https://oluoinhocuameow.pages.dev/default-rimuru.webp';
+const DELETED_ACCOUNT_RETENTION_MS = 120 * 24 * 60 * 60 * 1000;
+
+async function purgeSiteIconCache() {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (!cache) return;
+  await Promise.all([
+    cache.delete(new Request('https://edge-cache.local/api/public/site-icon-v1', { method: 'GET' })).catch(() => {}),
+    cache.delete(new Request('https://edge-cache.local/api/public/site-icon-v1?type=login', { method: 'GET' })).catch(() => {}),
+  ]);
+}
+
+async function purgeExpiredDeletedAccounts(env) {
+  const raw = await fbGet(env, '/meowDeletedAccounts').catch(() => null);
+  if (!raw || typeof raw !== 'object') return 0;
+  const now = Date.now();
+  const expiredKeys = Object.entries(raw)
+    .filter(([, v]) => {
+      const exp = Number(v?.expiresAt || 0);
+      return exp > 0 && exp <= now;
+    })
+    .map(([k]) => k);
+  if (expiredKeys.length === 0) return 0;
+  await Promise.all(
+    expiredKeys.map((k) => fbDelete(env, `/meowDeletedAccounts/${encodeURIComponent(k)}`).catch(() => {}))
+  );
+  return expiredKeys.length;
+}
+
 async function purgeHomeCache() {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (!cache) return;
@@ -534,8 +564,6 @@ export default {
           return rateLimitResponse(rl.retryAfter, 'Thử sai quá nhiều lần, vui lòng đợi 1 phút rồi thử lại.');
         }
         const body = await request.json().catch(() => ({}));
-        const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env);
-        if (!tsCheck.ok) return json({ error: tsCheck.error }, 403);
         const ok = await verifyAdminPassword(body.password, env);
         if (!ok) {
           return json({ error: 'Sai mật khẩu quản trị' }, 401);
@@ -832,6 +860,161 @@ export default {
             .catch(() => {});
         }
         return json({ ok: true, profile: { ...existing, ...patch } });
+      }
+
+      if (path === '/api/customer/delete-account' && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const authRes = await resolveCustomerId(request, env, body.customerId);
+        if (authRes.error) return json({ error: authRes.error }, authRes.status);
+        const cid = authRes.cid;
+        const confirmRaw = String(body.confirmText || '').trim().toUpperCase();
+        if (confirmRaw !== 'XÓA TÀI KHOẢN' && confirmRaw !== 'XOA TAI KHOAN') {
+          return json({ error: 'Vui lòng nhập chính xác "XÓA TÀI KHOẢN" để xác nhận.' }, 400);
+        }
+
+        const safeCid = encodeURIComponent(cid);
+        const settingsKey = encodeURIComponent(cid).replace(/\./g, '%2E');
+        const existing = await fbGet(env, `/customers/${safeCid}`).catch(() => null);
+        if (!existing || typeof existing !== 'object') {
+          return json({ error: 'Không tìm thấy tài khoản.' }, 404);
+        }
+
+        const [
+          walletSnap,
+          txSnap,
+          purSnap,
+          followSnap,
+          histSnap,
+          checkinSnap,
+          vipSnap,
+          webSetSnap,
+          usersSnap,
+          chatRoleSnap,
+          editorSnap,
+          pointsSnap,
+          notifSnap,
+          voucherHistAll,
+          topupsAll,
+          reactionsAll,
+        ] = await Promise.all([
+          fbGet(env, `/meowWallet/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowWalletTransactions/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowPurchases/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowFollows/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowReadingHistory/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowDailyCheckin/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowVipPointGrants/${safeCid}`).catch(() => null),
+          fbGet(env, `/miniMeowWebSettings/${settingsKey}`).catch(() => null),
+          fbGet(env, `/users/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowChat/roles/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowEditors/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowPointsIndex/${safeCid}`).catch(() => null),
+          fbGet(env, `/meowUserNotifications/${safeCid}`).catch(() => null),
+          fbGet(env, '/meowVoucherHistory').catch(() => ({})),
+          fbGet(env, '/meowTopupRequests').catch(() => ({})),
+          fbGet(env, '/meowStoryReactions').catch(() => ({})),
+        ]);
+
+        const matchedVouchers = {};
+        Object.entries(voucherHistAll || {}).forEach(([k, v]) => {
+          if (v && String(v.customerId || '') === cid) matchedVouchers[k] = v;
+        });
+        const matchedTopups = {};
+        Object.entries(topupsAll || {}).forEach(([k, v]) => {
+          if (v && String(v.customerId || '') === cid) matchedTopups[k] = v;
+        });
+        const matchedReactions = {};
+        Object.entries(reactionsAll || {}).forEach(([sid, map]) => {
+          if (map && typeof map === 'object' && (map[cid] || map[safeCid])) {
+            matchedReactions[sid] = map[cid] || map[safeCid];
+          }
+        });
+
+        const now = Date.now();
+        const archiveKey = `${now}_${meowSafeKey(cid)}`;
+        const mail = String(existing.email || existing.mail || existing.gmail || '').trim().toLowerCase();
+        const nameVal = String(existing.displayName || existing.name || '').trim();
+        const gUid = String(existing.googleUid || '').trim();
+
+        await fbPut(env, `/meowDeletedAccounts/${encodeURIComponent(archiveKey)}`, {
+          archiveId: archiveKey,
+          customerId: cid,
+          name: nameVal || cid,
+          email: mail,
+          deletedAt: now,
+          expiresAt: now + DELETED_ACCOUNT_RETENTION_MS,
+          retentionDays: 120,
+          snapshot: {
+            customer: existing,
+            wallet: walletSnap,
+            walletTransactions: txSnap,
+            purchases: purSnap,
+            follows: followSnap,
+            readingHistory: histSnap,
+            dailyCheckin: checkinSnap,
+            vipPointGrants: vipSnap,
+            webSettings: webSetSnap,
+            miniGames: usersSnap,
+            chatRole: chatRoleSnap,
+            editor: editorSnap,
+            pointsIndex: pointsSnap,
+            notifications: notifSnap,
+            voucherHistory: matchedVouchers,
+            topupRequests: matchedTopups,
+            storyReactions: matchedReactions,
+          },
+        });
+
+        const deleteOps = [
+          fbDelete(env, `/customers/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowWallet/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowWalletTransactions/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowPurchases/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowFollows/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowReadingHistory/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowDailyCheckin/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowVipPointGrants/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/miniMeowWebSettings/${settingsKey}`).catch(() => {}),
+          fbDelete(env, `/users/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowChat/roles/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowEditors/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowPointsIndex/${safeCid}`).catch(() => {}),
+          fbDelete(env, `/meowUserNotifications/${safeCid}`).catch(() => {}),
+        ];
+        if (nameVal) {
+          deleteOps.push(fbDelete(env, `/customerNameIndex/${meowNameKey(nameVal)}`).catch(() => {}));
+        }
+        if (mail) {
+          deleteOps.push(fbDelete(env, `/customerEmailIndex/${emailKey(mail)}`).catch(() => {}));
+        }
+        if (gUid) {
+          deleteOps.push(fbDelete(env, `/customerGoogleUidIndex/${meowSafeKey(gUid)}`).catch(() => {}));
+        }
+        Object.keys(matchedVouchers).forEach((k) => {
+          deleteOps.push(fbDelete(env, `/meowVoucherHistory/${encodeURIComponent(k)}`).catch(() => {}));
+        });
+        Object.keys(matchedTopups).forEach((k) => {
+          deleteOps.push(fbDelete(env, `/meowTopupRequests/${encodeURIComponent(k)}`).catch(() => {}));
+        });
+        Object.entries(reactionsAll || {}).forEach(([sid, map]) => {
+          if (!map || typeof map !== 'object') return;
+          if (map[cid]) {
+            deleteOps.push(fbDelete(env, `/meowStoryReactions/${encodeURIComponent(sid)}/${encodeURIComponent(cid)}`).catch(() => {}));
+          }
+          if (safeCid !== cid && map[safeCid]) {
+            deleteOps.push(fbDelete(env, `/meowStoryReactions/${encodeURIComponent(sid)}/${encodeURIComponent(safeCid)}`).catch(() => {}));
+          }
+        });
+
+        await Promise.all(deleteOps);
+        await Promise.all([purgeHomeCache().catch(() => {}), purgeRankingCache().catch(() => {})]);
+        ctx.waitUntil(purgeExpiredDeletedAccounts(env).catch(() => {}));
+
+        return json({
+          ok: true,
+          archivedUntil: now + DELETED_ACCOUNT_RETENTION_MS,
+          retentionDays: 120,
+        });
       }
 
       if (path === '/api/customer/change-identity' && request.method === 'POST') {
@@ -2336,7 +2519,7 @@ export default {
         }
 
         await Promise.all(ops);
-        await purgeHomeCache();
+        await Promise.all([purgeHomeCache(), purgeSiteIconCache()]);
         return json({ ok: true });
       }
 
@@ -2434,10 +2617,21 @@ export default {
         if (!ch) return json({ error: 'Không tìm thấy chương.' }, 404);
 
         const price = Number(ch.price || 0);
-        const isVip = Boolean(ch.vip) && price > 0;
+        const reqPts = Number(ch.requiredPoints || ch.pointsRequired || ch.points || 0);
+        const isUnpublished = Boolean(ch.vip) && price <= 0 && reqPts <= 0;
+        const isVip = Boolean(ch.vip) && (price > 0 || reqPts > 0 || isUnpublished);
         if (isVip) {
           const cid = await resolveCidValue(request, env, body.customerId);
-          if (!cid) return json({ error: 'Vui lòng đăng nhập để đọc chương VIP.', locked: true }, 403);
+          if (!cid) {
+            return json(
+              {
+                error: isUnpublished ? 'Chương này chưa được xuất bản.' : 'Vui lòng đăng nhập để đọc chương VIP.',
+                locked: true,
+                unpublished: isUnpublished,
+              },
+              403
+            );
+          }
           const safeCid = encodeURIComponent(cid);
           const [bookVal, chapVal, purchases, roleRaw, storyInfo] = await Promise.all([
             fbGet(env, `/customers/${safeCid}/books/${safeSid}`).catch(() => null),
@@ -2448,22 +2642,27 @@ export default {
           ]);
           const role = String(roleRaw?.role || '').toLowerCase();
           const isStaff = role === 'admin' || role === 'owner' || String(storyInfo?.uploaderId || '') === cid;
-          const hasFull = Boolean(bookVal || purchases?.[`full_${sid}`]);
-          const hasChap = Boolean(chapVal || purchases?.[`chap_${sid}_${chId}`]);
+          if (isUnpublished) {
+            if (!isStaff) {
+              return json({ error: 'Chương này chưa được xuất bản.', locked: true, unpublished: true }, 403);
+            }
+          } else {
+            const hasFull = Boolean(bookVal || purchases?.[`full_${sid}`]);
+            const hasChap = Boolean(chapVal || purchases?.[`chap_${sid}_${chId}`]);
 
-          let hasPoints = false;
-          const reqPts = Number(ch.requiredPoints || ch.pointsRequired || ch.points || 0);
-          if (!isStaff && !hasFull && !hasChap && reqPts > 0) {
-            const [txRaw, vipGrants] = await Promise.all([
-              fbGet(env, `/meowWalletTransactions/${safeCid}`).catch(() => ({})),
-              fbGet(env, `/meowVipPointGrants/${safeCid}`).catch(() => ({})),
-            ]);
-            const eligible = computeCustomerEligibleAmount(txRaw, vipGrants);
-            hasPoints = Math.floor(eligible / 100000) >= reqPts;
-          }
+            let hasPoints = false;
+            if (!isStaff && !hasFull && !hasChap && reqPts > 0) {
+              const [txRaw, vipGrants] = await Promise.all([
+                fbGet(env, `/meowWalletTransactions/${safeCid}`).catch(() => ({})),
+                fbGet(env, `/meowVipPointGrants/${safeCid}`).catch(() => ({})),
+              ]);
+              const eligible = computeCustomerEligibleAmount(txRaw, vipGrants);
+              hasPoints = Math.floor(eligible / 100000) >= reqPts;
+            }
 
-          if (!isStaff && !hasFull && !hasChap && !hasPoints) {
-            return json({ error: 'Chương VIP chưa được mở khóa.', locked: true }, 403);
+            if (!isStaff && !hasFull && !hasChap && !hasPoints) {
+              return json({ error: 'Chương VIP chưa được mở khóa.', locked: true }, 403);
+            }
           }
         }
 
@@ -2543,6 +2742,54 @@ export default {
           editors: editorsRaw || {},
           roles: rolesRaw || {},
         });
+      }
+
+      if (path === '/api/public/site-icon' && request.method === 'GET') {
+        const iconType = url.searchParams.get('type') === 'login' ? 'login' : 'header';
+        const assets = await fbGet(env, '/miniMeowAdminConfig/assets').catch(() => ({}));
+        const chosen = String(
+          (iconType === 'login' ? assets?.login : assets?.header) ||
+            assets?.header ||
+            assets?.login ||
+            DEFAULT_SITE_LOGO_URL
+        ).trim();
+
+        if (chosen.startsWith('data:image/')) {
+          const match = chosen.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+          if (match) {
+            const mime = match[1];
+            const rawStr = atob(match[2]);
+            const bytes = new Uint8Array(rawStr.length);
+            for (let i = 0; i < rawStr.length; i++) bytes[i] = rawStr.charCodeAt(i);
+            return new Response(bytes, {
+              status: 200,
+              headers: {
+                'Content-Type': mime,
+                'Cache-Control': 'public, max-age=60, s-maxage=60',
+                'Access-Control-Allow-Origin': '*',
+              },
+            });
+          }
+        }
+
+        const targetUrl = chosen.startsWith('https://') || chosen.startsWith('http://') ? chosen : DEFAULT_SITE_LOGO_URL;
+        try {
+          const upstream = await fetch(targetUrl, {
+            cf: { cacheTtl: 60, cacheEverything: true },
+          });
+          if (upstream.ok) {
+            const cType = upstream.headers.get('Content-Type') || 'image/webp';
+            return new Response(upstream.body, {
+              status: 200,
+              headers: {
+                'Content-Type': cType,
+                'Cache-Control': 'public, max-age=60, s-maxage=60',
+                'Access-Control-Allow-Origin': '*',
+              },
+            });
+          }
+        } catch {}
+        return Response.redirect(targetUrl, 302);
       }
 
       if (path === '/api/public/home' && request.method === 'GET') {
@@ -2644,6 +2891,40 @@ export default {
           });
           rows.sort((a, b) => b.createdAt - a.createdAt);
           return { ok: true, comments: rows.slice(0, 120) };
+        });
+      }
+
+      if (path === '/api/public/story-words' && request.method === 'GET') {
+        const storyId = String(url.searchParams.get('storyId') || '').trim();
+        if (!storyId) return json({ error: 'Thiếu storyId' }, 400);
+        return withEdgeCache(`/api/public/story-words?storyId=${encodeURIComponent(storyId)}`, ctx, 300, async () => {
+          const safeSid = encodeURIComponent(storyId);
+          const [rawChaps, catChaps] = await Promise.all([
+            fbGet(env, `/stories/${safeSid}/chapters`).catch(() => ({})),
+            fbGet(env, `/storyCatalog/${safeSid}/chapters`).catch(() => ({})),
+          ]);
+          const wordCounts = {};
+          const backfillPatch = {};
+          Object.entries(rawChaps || {}).forEach(([chId, ch]) => {
+            if (!ch || typeof ch !== 'object') return;
+            const plain = String(ch.content || ch.text || ch.body || '')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/&nbsp;/gi, ' ')
+              .trim();
+            const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+            wordCounts[chId] = words;
+            if (words > 0 && (Number(catChaps?.[chId]?.wordCount) || 0) <= 0) {
+              backfillPatch[`${chId}/wordCount`] = words;
+            }
+          });
+          if (Object.keys(backfillPatch).length > 0 && ctx?.waitUntil) {
+            ctx.waitUntil(
+              fbPatch(env, `/storyCatalog/${safeSid}/chapters`, backfillPatch)
+                .then(() => purgeHomeCache(ctx, env))
+                .catch(() => {})
+            );
+          }
+          return { ok: true, wordCounts };
         });
       }
 
@@ -3464,6 +3745,56 @@ export default {
         if (!access.ok) return json({ error: access.error }, access.status);
         const ch = await fbGet(env, `/stories/${encodeURIComponent(sid)}/chapters/${encodeURIComponent(chId)}`).catch(() => null);
         return json({ ok: true, chapter: ch || null });
+      }
+
+      if (path === '/api/admin/chapters/export' && request.method === 'GET') {
+        const actor = await resolveEditorActor(request, env);
+        if (!actor) return json({ error: 'Unauthorized' }, 401);
+        const sid = String(url.searchParams.get('storyId') || '').trim();
+        if (!sid) return json({ error: 'Thiếu storyId' }, 400);
+        const access = await canActorManageStory(env, actor, sid);
+        if (!access.ok) return json({ error: access.error }, access.status);
+
+        const safeSid = encodeURIComponent(sid);
+        const [infoRaw, chaptersRaw] = await Promise.all([
+          fbGet(env, `/stories/${safeSid}/info`).catch(() => null),
+          fbGet(env, `/stories/${safeSid}/chapters`).catch(() => null),
+        ]);
+        const entries = Array.isArray(chaptersRaw)
+          ? chaptersRaw.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
+          : Object.entries(chaptersRaw || {}).filter(([, c]) => c);
+
+        const numExtract = (idStr) => {
+          const m = String(idStr || '').match(/\d+(?:\.\d+)?/);
+          return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER;
+        };
+        const list = entries
+          .map(([cid, c]) => ({
+            id: cid,
+            title: String(c?.title || c?.name || `Chương ${cid}`),
+            vip: Boolean(c?.vip),
+            price: Number(c?.price) || 0,
+            requiredPoints: Number(c?.requiredPoints || c?.pointsRequired || c?.points || 0) || 0,
+            content: String(c?.content || c?.text || ''),
+            updatedAt: Number(c?.updatedAt || c?.createdAt || 0) || 0,
+          }))
+          .sort((a, b) => {
+            const na = numExtract(a.id);
+            const nb = numExtract(b.id);
+            if (na !== nb) return na - nb;
+            return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+          });
+
+        return json({
+          ok: true,
+          story: {
+            id: sid,
+            title: String(infoRaw?.title || infoRaw?.name || sid),
+            author: String(infoRaw?.author || infoRaw?.authorName || ''),
+            summary: String(infoRaw?.summary || infoRaw?.description || ''),
+          },
+          chapters: list,
+        });
       }
 
       if (path === '/api/checkin/status' && request.method === 'GET') {

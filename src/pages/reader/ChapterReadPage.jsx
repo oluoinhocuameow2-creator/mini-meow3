@@ -76,6 +76,7 @@ export default function ChapterReadPage() {
   const [storyDetail, setStoryDetail] = useState(null);
   const [staffRole, setStaffRole] = useState('');
   const [unlocked, setUnlocked] = useState(true);
+  const [unpublishedChap, setUnpublishedChap] = useState(false);
   const [chapPrice, setChapPrice] = useState(0);
   const [buyBusy, setBuyBusy] = useState(false);
   const [buyMsg, setBuyMsg] = useState('');
@@ -158,15 +159,17 @@ export default function ChapterReadPage() {
       const currentChap = detail?.chapters?.find((c) => String(c.id) === String(chapterId));
       const price = Number(currentChap?.price || 0);
       const reqPts = Number(currentChap?.requiredPoints || 0);
+      const isUnpublished = Boolean(currentChap?.vip) && price <= 0 && reqPts <= 0;
       setChapPrice(price);
+      setUnpublishedChap(isUnpublished);
 
       const isStaff =
         Boolean(access?.staffRole) || (Boolean(customer?.id) && detail?.uploaderId === customer.id);
       const hasFull = Boolean(access?.books?.[storyId] || access?.purchases?.[`full_${storyId}`]);
       const hasChap = Boolean(access?.chapterVip?.[storyId]?.[chapterId] || access?.purchases?.[`chap_${storyId}_${chapterId}`]);
       const hasPoints = reqPts > 0 && (access?.earnedPoints || 0) >= reqPts;
-      const isFree = !(currentChap?.vip && price > 0);
-      const canRead = isStaff || hasFull || hasChap || hasPoints || isFree;
+      const isFree = !(currentChap?.vip && (price > 0 || reqPts > 0 || isUnpublished));
+      const canRead = isUnpublished ? isStaff : isStaff || hasFull || hasChap || hasPoints || isFree;
       setUnlocked(canRead);
 
       if (canRead) {
@@ -516,7 +519,7 @@ export default function ChapterReadPage() {
 
   return (
     <div
-      className="relative -mx-3 -my-4 min-h-[calc(100vh-56px)] select-none space-y-3 px-3 py-4 pb-20 transition-colors duration-200 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10"
+      className="relative -mx-3 -my-4 min-h-[calc(100vh-56px)] select-none space-y-4 px-4 py-5 pb-24 transition-colors duration-200 sm:-mx-6 sm:space-y-5 sm:px-6 lg:-mx-10 lg:px-10"
       style={{ backgroundColor: activeTheme.bg, color: activeTheme.text }}
       onCopy={(e) => e.preventDefault()}
       onCut={(e) => e.preventDefault()}
@@ -527,7 +530,7 @@ export default function ChapterReadPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-rimuru-200 bg-white/90 p-3 text-rimuru-800 backdrop-blur dark:border-rimuru-800 dark:bg-rimuru-900/90 dark:text-rimuru-100">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-card border border-rimuru-200 bg-white/90 p-3.5 text-rimuru-800 backdrop-blur sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900/90 dark:text-rimuru-100">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold">
           <Link to="/" className="text-rimuru-600 hover:underline dark:text-rimuru-400">Trang chủ</Link>
           <span className="opacity-45">/</span>
@@ -552,46 +555,94 @@ export default function ChapterReadPage() {
       </div>
 
       {showSettings && (
-        <div className="animate-rm-pop grid gap-3 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 sm:grid-cols-2 lg:grid-cols-5 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
-          <div>
-            <div className="mb-1 font-semibold">Font chữ</div>
-            <select
-              value={fontFamily}
-              onChange={(e) => setFontFamily(e.target.value)}
-              className="w-full rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-1.5 dark:border-rimuru-800 dark:bg-rimuru-800"
-            >
-              <option value="Be Vietnam Pro, sans-serif">Be Vietnam Pro</option>
-              <option value="Arial, sans-serif">Arial</option>
-              <option value="Georgia, serif">Georgia</option>
-              <option value="Times New Roman, serif">Times New Roman</option>
-              <option value="Verdana, sans-serif">Verdana</option>
-              <option value="Comfortaa, sans-serif">Comfortaa</option>
-            </select>
+        <div className="animate-rm-pop min-w-0 space-y-3 rounded-card border border-rimuru-200 bg-white p-3.5 text-xs text-rimuru-800 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
+          <div className="flex items-center justify-between gap-2 border-b border-rimuru-100 pb-2 dark:border-rimuru-800">
+            <strong className="text-xs font-bold">Cài đặt đọc truyện</strong>
+            <button type="button" onClick={resetReaderSettings} className="rounded-btn border border-rimuru-200 px-2.5 py-1 text-[11px] font-semibold text-rimuru-600 hover:border-rimuru-400 dark:border-rimuru-700 dark:text-rimuru-300">
+              Mặc định
+            </button>
           </div>
-          <div>
-            <div className="mb-1 font-semibold">Cỡ chữ · {fontSize}px</div>
-            <input type="range" min="14" max="32" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-full" />
-          </div>
-          <div>
-            <div className="mb-1 font-semibold">Cách dòng · {lineHeight}</div>
-            <input type="range" min="1.4" max="2.8" step="0.1" value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="w-full" />
-          </div>
-          <div>
-            <div className="mb-1 flex items-center justify-between font-semibold">
-              <span>Màu trang đọc</span>
-              <button type="button" onClick={resetReaderSettings} className="text-[11px] text-rimuru-600 hover:underline dark:text-rimuru-400">
-                Mặc định
-              </button>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="min-w-0">
+              <div className="mb-1.5 font-semibold">Font chữ</div>
+              <select
+                value={fontFamily}
+                onChange={(e) => setFontFamily(e.target.value)}
+                className="min-h-[38px] w-full min-w-0 rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-1.5 dark:border-rimuru-800 dark:bg-rimuru-800"
+              >
+                <option value="Be Vietnam Pro, sans-serif">Be Vietnam Pro</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="Times New Roman, serif">Times New Roman</option>
+                <option value="Verdana, sans-serif">Verdana</option>
+                <option value="Comfortaa, sans-serif">Comfortaa</option>
+              </select>
             </div>
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="min-w-0">
+              <div className="mb-1.5 flex items-center justify-between font-semibold">
+                <span>Cỡ chữ</span>
+                <span className="text-rimuru-600 dark:text-rimuru-300">{fontSize}px</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFontSize(Math.max(14, fontSize - 1))}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 font-bold dark:border-rimuru-700 dark:bg-rimuru-800"
+                >
+                  A-
+                </button>
+                <input type="range" min="14" max="32" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="min-w-0 flex-1" />
+                <button
+                  type="button"
+                  onClick={() => setFontSize(Math.min(32, fontSize + 1))}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 font-bold dark:border-rimuru-700 dark:bg-rimuru-800"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="mb-1.5 flex items-center justify-between font-semibold">
+                <span>Cách dòng</span>
+                <span className="text-rimuru-600 dark:text-rimuru-300">{lineHeight}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLineHeight(Math.max(1.4, Number((lineHeight - 0.1).toFixed(1))))}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 font-bold dark:border-rimuru-700 dark:bg-rimuru-800"
+                >
+                  −
+                </button>
+                <input type="range" min="1.4" max="2.8" step="0.1" value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} className="min-w-0 flex-1" />
+                <button
+                  type="button"
+                  onClick={() => setLineHeight(Math.min(2.8, Number((lineHeight + 0.1).toFixed(1))))}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-btn border border-rimuru-200 bg-rimuru-50 font-bold dark:border-rimuru-700 dark:bg-rimuru-800"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+              <div className="mb-1.5 font-semibold">Tự động</div>
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2 rounded-btn border border-rimuru-200 bg-rimuru-50 px-2.5 py-2 dark:border-rimuru-800 dark:bg-rimuru-800/40">
+                <input type="checkbox" checked={autoNext} onChange={(e) => toggleAutoNext(e.target.checked)} className="shrink-0" />
+                <span className="leading-snug">Tự chuyển chương cuối trang (3s)</span>
+              </label>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="mb-1.5 font-semibold">Màu trang đọc</div>
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
               {Object.entries(READER_PRESETS).map(([key, item]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setPreset(key)}
                   style={{ backgroundColor: item.bg, color: item.text }}
-                  className={`rounded-btn border py-1.5 text-[11px] font-semibold ${
-                    preset === key ? 'ring-2 ring-rimuru-500 border-rimuru-500' : 'border-rimuru-200 dark:border-rimuru-700'
+                  className={`min-w-0 truncate rounded-btn border px-2 py-2 text-[11px] font-semibold ${
+                    preset === key ? 'border-rimuru-500 ring-2 ring-rimuru-500' : 'border-rimuru-200 dark:border-rimuru-700'
                   }`}
                 >
                   {item.label}
@@ -599,10 +650,6 @@ export default function ChapterReadPage() {
               ))}
             </div>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 rounded-btn border border-rimuru-200 bg-rimuru-50 p-2.5 dark:border-rimuru-800 dark:bg-rimuru-800/40">
-            <input type="checkbox" checked={autoNext} onChange={(e) => toggleAutoNext(e.target.checked)} />
-            <span>Tự chuyển chương cuối trang (3s)</span>
-          </label>
         </div>
       )}
 
@@ -628,6 +675,21 @@ export default function ChapterReadPage() {
               setParaReplyTo(null);
             }}
           />
+        </div>
+      ) : unpublishedChap ? (
+        <div className="rounded-card border border-rimuru-200 bg-white p-8 text-center text-xs text-rimuru-800 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
+          <div className="mx-auto max-w-md space-y-3">
+            <div className="text-base font-bold text-amber-600 dark:text-amber-400">Chương chưa xuất bản</div>
+            <p className="opacity-80">
+              Chương này hiện đang ở chế độ nháp / chưa xuất bản. Vui lòng quay lại sau nhé!
+            </p>
+            <Link
+              to={`/story/${storyId}`}
+              className="inline-block rounded-btn bg-rimuru-500 px-4 py-2 font-semibold text-white hover:bg-rimuru-600"
+            >
+              Quay về trang truyện
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="rounded-card border border-rimuru-200 bg-white p-8 text-center text-xs text-rimuru-800 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
@@ -741,7 +803,15 @@ export default function ChapterReadPage() {
                 }`}
               >
                 <span className="truncate">{c.title}</span>
-                {c.vip && <span className="ml-2 shrink-0 text-[10px] opacity-80">{c.price > 0 ? `${c.price.toLocaleString('vi-VN')}đ` : 'VIP'}</span>}
+                {c.vip && (
+                  <span className="ml-2 shrink-0 text-[10px] opacity-80">
+                    {c.price > 0
+                      ? `${c.price.toLocaleString('vi-VN')}đ`
+                      : Number(c.requiredPoints || 0) > 0
+                        ? `${c.requiredPoints} điểm`
+                        : 'Chưa XB'}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -749,7 +819,7 @@ export default function ChapterReadPage() {
       )}
 
       {unlocked && (
-        <section className="space-y-3 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
+        <section className="space-y-3.5 rounded-card border border-rimuru-200 bg-white p-4 text-xs text-rimuru-800 sm:p-5 dark:border-rimuru-800 dark:bg-rimuru-900 dark:text-rimuru-100">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <strong className="text-sm text-rimuru-600 dark:text-rimuru-300">💗 Cảm nhận về chương này</strong>
@@ -816,7 +886,7 @@ export default function ChapterReadPage() {
         </section>
       )}
 
-      <div className="flex flex-wrap items-center justify-center gap-2 rounded-card border border-rimuru-200 bg-white/90 p-3 text-xs font-semibold text-rimuru-800 backdrop-blur dark:border-rimuru-800 dark:bg-rimuru-900/90 dark:text-rimuru-100">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-card border border-rimuru-200 bg-white/90 p-3.5 text-xs font-semibold text-rimuru-800 backdrop-blur sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-900/90 dark:text-rimuru-100">
         <Link to={`/story/${storyId}`} className="rounded-btn border border-rimuru-200 px-3 py-1.5 dark:border-rimuru-800">Về truyện</Link>
         <button type="button" onClick={() => setShowChapters((v) => !v)} className="rounded-btn border border-rimuru-200 px-3 py-1.5 dark:border-rimuru-800">Chương</button>
         <button

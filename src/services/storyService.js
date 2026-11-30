@@ -110,6 +110,7 @@ export async function fetchHomeData() {
         cover: b.cover || b.coverUrl || b.image || '',
         status: normalizeStatus(b.status || b.state),
         tags: normalizeTags(b.tags || b.genre),
+        summary: String(b.summary || b.synopsis || b.description || '').trim(),
       }));
 
     const tags = normalizeTags(tagsRaw);
@@ -131,7 +132,8 @@ export async function fetchHomeData() {
         totalViews += Number(c?.views) || 0;
         totalWords += Number(c?.wordCount || c?.words || 0) || 0;
         const chTime = Number(c?.updatedAt || c?.createdAt || 0);
-        if (chTime > 0 && (!c.vip || Number(c.price) > 0 || !c.vip)) {
+        const isUnpublished = Boolean(c.vip) && Number(c.price || 0) <= 0 && Number(c.requiredPoints || 0) <= 0;
+        if (chTime > 0 && !isUnpublished) {
           recentChapters.push({
             storyId: id,
             storyTitle,
@@ -157,6 +159,7 @@ export async function fetchHomeData() {
         status: normalizeStatus(info.status || info.state),
         tags: normalizeTags(info.tags || info.genre || info.categories),
         fullPrice: Number(info.fullPrice ?? info.price ?? 0) || 0,
+        summary: String(info.summary || info.synopsis || info.description || '').trim(),
         chaptersCount: chEntries.length,
         totalViews,
         totalWords,
@@ -167,7 +170,19 @@ export async function fetchHomeData() {
 
     recentChapters.sort((a, b) => b.updatedAt - a.updatedAt);
 
-    return setCached(key, { bannerList, tags, stories, accountsCount, editors, assets, recentChapters: recentChapters.slice(0, 8) });
+    const summaryByStoryId = Object.fromEntries(stories.map((s) => [s.id, s.summary]));
+    const enrichedBanners = await Promise.all(
+      bannerList.map(async (b) => {
+        if (b.summary || summaryByStoryId[b.id]) {
+          return { ...b, summary: b.summary || summaryByStoryId[b.id] };
+        }
+        const infoRaw = await getJson(`/stories/${encodeURIComponent(b.id)}/info.json`).catch(() => null);
+        const fetchedSummary = String(infoRaw?.summary || infoRaw?.synopsis || infoRaw?.description || '').trim();
+        return { ...b, summary: fetchedSummary };
+      })
+    );
+
+    return setCached(key, { bannerList: enrichedBanners, tags, stories, accountsCount, editors, assets, recentChapters: recentChapters.slice(0, 40) });
   })().finally(() => inflight.delete(key));
 
   inflight.set(key, req);
@@ -191,16 +206,27 @@ export async function fetchStoryDetail(storyId) {
       ? chaptersRaw.map((c, idx) => [String(idx), c]).filter(([, c]) => c)
       : Object.entries(chaptersRaw || {}).filter(([, c]) => c);
 
-    const chapters = entries.map(([cid, c]) => ({
+    let chapters = entries.map(([cid, c]) => ({
       id: cid,
       title: c.title || c.name || `Chương ${cid}`,
       vip: Boolean(c.vip),
       price: Number(c.price) || 0,
       requiredPoints: Number(c.requiredPoints || c.pointsRequired || c.points) || 0,
-      wordCount: Number(c.wordCount) || 0,
+      wordCount: Number(c.wordCount ?? c.words ?? c.word_count ?? 0) || 0,
       views: Number(c.views) || 0,
       endBadge: String(c.endBadge ?? c.chapterEnding ?? c.endingBadge ?? c.endType ?? c.chapterEndStatus ?? '').trim(),
     }));
+
+    if (chapters.length > 0 && chapters.some((c) => !c.wordCount)) {
+      const wcRes = await workerApi.storyWords(storyId).catch(() => null);
+      const wcMap = wcRes?.wordCounts || {};
+      if (Object.keys(wcMap).length > 0) {
+        chapters = chapters.map((c) => ({
+          ...c,
+          wordCount: c.wordCount || Number(wcMap[c.id]) || 0,
+        }));
+      }
+    }
 
     return setCached(key, {
       id: storyId,
@@ -241,9 +267,24 @@ export async function fetchChapterContent(storyId, chapterId, customerId = '') {
     const res = await workerApi.readChapter(storyId, chapterId, customerId).catch(() => null);
     const ch = res?.chapter || null;
     const rawText = ch?.content || ch?.text || ch?.body || '';
-    const withNewlines = String(rawText)
+    const withImgTokens = String(rawText).replace(
+      /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi,
+      (_, src) => {
+        const s = String(src || '').trim();
+        if (
+          s.startsWith('https://') ||
+          s.startsWith('http://') ||
+          s.startsWith('/') ||
+          s.startsWith('data:image/')
+        ) {
+          return `\n__MEOW_IMG__:${s}\n`;
+        }
+        return '\n';
+      }
+    );
+    const withNewlines = withImgTokens
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h[1-6]|blockquote)>/gi, '\n')
       .replace(/<[^>]+>/g, '');
 
     const plain = decodeHtmlEntities(withNewlines)

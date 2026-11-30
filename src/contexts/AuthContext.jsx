@@ -162,6 +162,18 @@ export function AuthProvider({ children }) {
     setBalance(0);
   };
 
+  const deleteAccount = async (confirmText) => {
+    if (!customer?.id) throw new Error('Chưa đăng nhập.');
+    const cid = customer.id;
+    const res = await workerApi.deleteAccount(cid, confirmText);
+    try {
+      localStorage.removeItem(`meow_web_appearance_v2_${cid}`);
+      localStorage.removeItem(`meow_mail_read_${cid}`);
+    } catch {}
+    logout();
+    return res;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -172,6 +184,7 @@ export function AuthProvider({ children }) {
         registerCustomer,
         updateProfile,
         changeIdentity,
+        deleteAccount,
         logout,
         refreshWallet,
       }}

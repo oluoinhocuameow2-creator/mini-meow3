@@ -196,25 +196,37 @@ export default function CanvasReader({
   return (
     <div
       ref={containerRef}
-      className="space-y-2.5 rounded-card border border-rimuru-200 p-4 sm:p-6 dark:border-rimuru-800"
+      className="space-y-4 rounded-card border border-rimuru-200 px-4 py-5 sm:space-y-5 sm:p-7 dark:border-rimuru-800"
       style={{ backgroundColor: theme.bg, color: theme.text }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {paragraphs.map((p, i) => {
         const count = Number(paragraphCounts[String(i)] || 0);
+        const isImg = typeof p === 'string' && p.startsWith('__MEOW_IMG__:');
+        const imgSrc = isImg ? p.slice('__MEOW_IMG__:'.length).trim() : '';
         return (
-          <div key={i} className="group relative flex items-start gap-1.5">
+          <div key={i} className="group relative flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <ParagraphCanvas
-                text={p}
-                fontSize={fontSize}
-                lineHeight={lineHeight}
-                fontFamily={fontFamily}
-                preset={preset}
-                resizeTick={resizeTick}
-                containerWidth={containerWidth}
-                fontReadyTick={fontReadyTick}
-              />
+              {isImg ? (
+                <img
+                  src={imgSrc}
+                  alt={`Minh họa đoạn ${i + 1}`}
+                  loading="lazy"
+                  draggable={false}
+                  className="mx-auto my-2 max-h-[75vh] max-w-full rounded-btn object-contain shadow-sm"
+                />
+              ) : (
+                <ParagraphCanvas
+                  text={p}
+                  fontSize={fontSize}
+                  lineHeight={lineHeight}
+                  fontFamily={fontFamily}
+                  preset={preset}
+                  resizeTick={resizeTick}
+                  containerWidth={containerWidth}
+                  fontReadyTick={fontReadyTick}
+                />
+              )}
             </div>
             {onOpenParagraphComment && (
               <button

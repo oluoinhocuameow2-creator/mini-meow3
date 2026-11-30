@@ -38,24 +38,36 @@ export function AudioProvider({ children }) {
     }
   }, [src]);
 
-  const togglePlay = async () => {
+  const play = async () => {
     const el = audioRef.current;
-    if (!el || !src) return;
-    if (playing) {
-      el.pause();
+    if (!el || !src) return false;
+    try {
+      await el.play();
+      setPlaying(true);
+      return true;
+    } catch {
       setPlaying(false);
+      return false;
+    }
+  };
+
+  const pause = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.pause();
+    setPlaying(false);
+  };
+
+  const togglePlay = async () => {
+    if (playing) {
+      pause();
     } else {
-      try {
-        await el.play();
-        setPlaying(true);
-      } catch {
-        setPlaying(false);
-      }
+      await play();
     }
   };
 
   return (
-    <AudioContext.Provider value={{ src, setSrc, playing, togglePlay }}>
+    <AudioContext.Provider value={{ src, setSrc, playing, play, pause, togglePlay }}>
       {children}
     </AudioContext.Provider>
   );

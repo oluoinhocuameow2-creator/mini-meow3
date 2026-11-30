@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Coins, Crown, Image, Settings, Users, Wallet } from 'lucide-react';
+import { BookOpen, Coins, Crown, Download, Image, Settings, Users, Wallet } from 'lucide-react';
 import { workerApi } from '../../services/api';
 import { useAudio } from '../../contexts/AudioContext';
 import { clearStoryCache, fetchCommunityMeta, fetchHomeData, fetchStoryDetail } from '../../services/storyService';
 import { compressImageToWebp, getDataUrlKb, uploadWebpToStorage } from '../../utils/imageWebp';
-import TurnstileBox, { useTurnstileConfig } from '../../components/TurnstileBox';
+import ChapterExportModal from '../../components/ChapterExportModal';
+import RichTextEditor from '../../components/RichTextEditor';
+import { stripHtmlToWordCount } from '../../utils/richHtml';
 
 const ADMIN_TABS = [
   { id: 'wallet', label: 'Ví & Nạp tiền', icon: Wallet },
@@ -27,10 +29,10 @@ const TOPUP_STATUS_TEXT = {
 };
 
 const INPUT_CLS =
-  'w-full rounded-btn border border-rimuru-200 bg-rimuru-50/80 px-3 py-2.5 text-xs outline-none transition-colors focus:border-rimuru-500 focus:bg-white dark:border-rimuru-700 dark:bg-rimuru-800/60 dark:focus:bg-rimuru-900';
+  'w-full min-w-0 max-w-full rounded-btn border border-rimuru-200 bg-rimuru-50/80 px-3 py-2.5 text-xs outline-none transition-colors focus:border-rimuru-500 focus:bg-white dark:border-rimuru-700 dark:bg-rimuru-800/60 dark:focus:bg-rimuru-900';
 
 const CARD_CLS =
-  'space-y-3 rounded-card border border-rimuru-200/90 bg-rimuru-50/35 p-3.5 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-800/25';
+  'min-w-0 w-full max-w-full overflow-hidden space-y-3 rounded-card border border-rimuru-200/90 bg-rimuru-50/35 p-3 sm:p-4 dark:border-rimuru-800 dark:bg-rimuru-800/25';
 
 function FieldLabel({ children }) {
   return <div className="mb-1 text-[11px] font-bold text-rimuru-800/85 dark:text-rimuru-200">{children}</div>;
@@ -49,9 +51,6 @@ export default function AdminLayout() {
   const [dangerModal, setDangerModal] = useState(null);
   const [password, setPassword] = useState('');
   const [authErr, setAuthErr] = useState('');
-  const [tsToken, setTsToken] = useState('');
-  const [tsReset, setTsReset] = useState(0);
-  const turnstileCfg = useTurnstileConfig();
   const [busy, setBusy] = useState(false);
   const [uploadingImg, setUploadingImg] = useState('');
 
@@ -84,7 +83,11 @@ export default function AdminLayout() {
   const [chapTitle, setChapTitle] = useState('');
   const [chapPrice, setChapPrice] = useState('0');
   const [chapReqPoints, setChapReqPoints] = useState('0');
+  const [chapPaid, setChapPaid] = useState(false);
+  const [chapNeedPoints, setChapNeedPoints] = useState(false);
+  const [chapVip, setChapVip] = useState(false);
   const [chapContent, setChapContent] = useState('');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const [bulkPriceVal, setBulkPriceVal] = useState('2000');
   const [bulkFromChap, setBulkFromChap] = useState('1');
@@ -360,20 +363,15 @@ export default function AdminLayout() {
   };
 
   const handleLogin = async () => {
-    if (turnstileCfg.enabled && !tsToken) {
-      setAuthErr('Vui lòng hoàn thành xác minh chống bot trước khi mở khóa.');
-      return;
-    }
     setAuthErr('');
     setBusy(true);
     try {
-      const res = await workerApi.adminLogin(password, tsToken);
+      const res = await workerApi.adminLogin(password);
       sessionStorage.removeItem('rm_admin_token');
       setToken(res.token);
       setPassword('');
     } catch (e) {
       setAuthErr(e.message || 'Sai mật khẩu quản trị');
-      setTsReset((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -542,10 +540,15 @@ export default function AdminLayout() {
     try {
       const res = await workerApi.adminGetChapter(selectedStoryId, targetChapId, token);
       const ch = res?.chapter || null;
+      const loadedPrice = Number(ch?.price ?? 0) || 0;
+      const loadedPts = Number(ch?.requiredPoints ?? ch?.pointsRequired ?? ch?.points ?? 0) || 0;
       setChapId(targetChapId);
       setChapTitle(ch?.title || '');
-      setChapPrice(String(ch?.price ?? 0));
-      setChapReqPoints(String(ch?.requiredPoints ?? ch?.pointsRequired ?? ch?.points ?? 0));
+      setChapPrice(String(loadedPrice));
+      setChapReqPoints(String(loadedPts));
+      setChapPaid(loadedPrice > 0);
+      setChapNeedPoints(loadedPts > 0);
+      setChapVip(Boolean(ch?.vip || loadedPrice > 0 || loadedPts > 0));
       setChapContent(ch?.content || ch?.text || '');
       setStatusMsg(`Đã mở chương ${targetChapId} để chỉnh sửa.`);
     } catch {
@@ -581,8 +584,8 @@ export default function AdminLayout() {
     setStatusMsg('');
     setBusy(true);
     try {
-      const priceNum = Number(chapPrice) || 0;
-      const reqPtsNum = Math.max(0, Math.floor(Number(chapReqPoints) || 0));
+      const priceNum = chapPaid ? Math.max(0, Number(chapPrice) || 0) : 0;
+      const reqPtsNum = chapNeedPoints ? Math.max(0, Math.floor(Number(chapReqPoints) || 0)) : 0;
       await workerApi.saveChapter(
         {
           storyId: selectedStoryId,
@@ -590,12 +593,16 @@ export default function AdminLayout() {
           title: chapTitle,
           price: priceNum,
           requiredPoints: reqPtsNum,
-          vip: priceNum > 0 || reqPtsNum > 0,
+          vip: Boolean(chapVip || priceNum > 0 || reqPtsNum > 0),
           content: chapContent,
         },
         token
       );
+      setChapPrice('0');
       setChapReqPoints('0');
+      setChapPaid(false);
+      setChapNeedPoints(false);
+      setChapVip(false);
       clearStoryCache();
       const savedId = chapId;
       setChapId('');
@@ -901,7 +908,7 @@ export default function AdminLayout() {
   const filteredTopups =
     topupFilter === 'pending' ? topups.filter((t) => !t.status || t.status === 'pending') : topups;
   const selectedStoryObj = stories.find((s) => s.id === selectedStoryId);
-  const liveWordCount = chapContent.trim() ? chapContent.trim().split(/\s+/).length : 0;
+  const liveWordCount = stripHtmlToWordCount(chapContent);
 
   if (!token) {
     return (
@@ -921,10 +928,9 @@ export default function AdminLayout() {
           placeholder="Nhập mật khẩu quản trị..."
           className={`${INPUT_CLS} mt-3`}
         />
-        <TurnstileBox onToken={setTsToken} resetKey={tsReset} className="mt-3" />
         <button
           type="button"
-          disabled={busy || (turnstileCfg.enabled && !tsToken)}
+          disabled={busy}
           onClick={handleLogin}
           className="mt-3 w-full rounded-btn bg-rimuru-500 py-2.5 text-xs font-bold text-white hover:bg-rimuru-600 disabled:opacity-50"
         >
@@ -935,7 +941,7 @@ export default function AdminLayout() {
   }
 
   return (
-    <div className="w-full space-y-3.5 pb-16 sm:space-y-4">
+    <div className="w-full min-w-0 space-y-3.5 overflow-x-hidden pb-16 sm:space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-rimuru-200 bg-white px-3.5 py-2.5 text-xs font-semibold dark:border-rimuru-800 dark:bg-rimuru-900">
         <div className="flex min-w-0 items-center gap-1.5">
           <Link to="/" className="text-rimuru-600 hover:underline dark:text-rimuru-400">Trang chủ</Link>
@@ -1125,10 +1131,10 @@ export default function AdminLayout() {
         </div>
       )}
 
-      <div className="rounded-card border border-rimuru-200 bg-white p-3.5 text-xs sm:p-5 dark:border-rimuru-800 dark:bg-rimuru-900">
+      <div className="min-w-0 overflow-hidden rounded-card border border-rimuru-200 bg-white p-3 text-xs sm:p-5 dark:border-rimuru-800 dark:bg-rimuru-900">
         {loadingData && <div className="mb-3 opacity-70">Đang tải dữ liệu quản trị...</div>}
 
-        <div key={activeTab} className="animate-rm-tab">
+        <div key={activeTab} className="animate-rm-tab min-w-0">
         {activeTab === 'wallet' && (
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <div className={CARD_CLS}>
@@ -1525,7 +1531,7 @@ export default function AdminLayout() {
               </button>
             </div>
 
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
               <div className={`${CARD_CLS} ${storyMobileView === 'info' ? 'block' : 'hidden lg:block'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-extrabold text-rimuru-700 dark:text-rimuru-300">
@@ -1558,15 +1564,63 @@ export default function AdminLayout() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <div>
+                  <div className="min-w-0">
                     <FieldLabel>Giá trọn bộ</FieldLabel>
                     <input type="number" inputMode="numeric" value={storyFullPrice} onChange={(e) => setStoryFullPrice(e.target.value)} placeholder="Nhập số tiền..." className={INPUT_CLS} />
                   </div>
-                  <div>
-                    <FieldLabel>Thể loại</FieldLabel>
+                  <div className="min-w-0">
+                    <FieldLabel>Thể loại (ngăn cách bởi dấu phẩy)</FieldLabel>
                     <input value={storyTags} onChange={(e) => setStoryTags(e.target.value)} placeholder="Ngôn tình, Hiện đại..." className={INPUT_CLS} />
                   </div>
                 </div>
+
+                {(() => {
+                  const pool = Array.from(
+                    new Set([
+                      ...(siteTags || []),
+                      ...stories.flatMap((s) => (Array.isArray(s.tags) ? s.tags : [])),
+                    ])
+                  )
+                    .map((t) => String(t || '').trim())
+                    .filter(Boolean);
+                  if (pool.length === 0) return null;
+                  const currentList = String(storyTags || '')
+                    .split(/[,|]/)
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const currentLower = new Set(currentList.map((t) => t.toLowerCase()));
+                  const toggleTag = (tag) => {
+                    const low = tag.toLowerCase();
+                    const next = currentLower.has(low)
+                      ? currentList.filter((t) => t.toLowerCase() !== low)
+                      : [...currentList, tag];
+                    setStoryTags(next.join(', '));
+                  };
+                  return (
+                    <div className="space-y-1.5 rounded-btn border border-rimuru-200 bg-white p-2.5 dark:border-rimuru-700 dark:bg-rimuru-900">
+                      <div className="text-[11px] font-bold opacity-75">Chọn nhanh từ thể loại hiện có:</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {pool.map((tag) => {
+                          const picked = currentLower.has(tag.toLowerCase());
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleTag(tag)}
+                              className={`rounded-tag border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                picked
+                                  ? 'border-rimuru-500 bg-rimuru-500 text-white'
+                                  : 'border-rimuru-200 bg-rimuru-50 hover:border-rimuru-400 dark:border-rimuru-700 dark:bg-rimuru-800'
+                              }`}
+                            >
+                              {picked ? `✓ ${tag}` : `+ ${tag}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <FieldLabel>Nhà edit phụ trách</FieldLabel>
@@ -1619,7 +1673,14 @@ export default function AdminLayout() {
 
                 <div>
                   <FieldLabel>Văn án</FieldLabel>
-                  <textarea rows={4} value={storySummary} onChange={(e) => setStorySummary(e.target.value)} placeholder="Nhập giới thiệu truyện..." className={INPUT_CLS} />
+                  <RichTextEditor
+                    value={storySummary}
+                    onChange={setStorySummary}
+                    minHeight={130}
+                    placeholder="Nhập văn án / giới thiệu truyện (hỗ trợ định dạng & chèn ảnh)..."
+                    uploadFolder="stories"
+                    token={token}
+                  />
                 </div>
 
                 <button
@@ -1655,7 +1716,7 @@ export default function AdminLayout() {
                       </option>
                     ))}
                   </select>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
                       disabled={busy || !selectedStoryId}
@@ -1663,6 +1724,15 @@ export default function AdminLayout() {
                       className="min-h-[38px] rounded-btn border border-rimuru-300 bg-white px-3 py-2 font-bold hover:bg-rimuru-50 disabled:opacity-50 dark:border-rimuru-700 dark:bg-rimuru-900"
                     >
                       Sửa thông tin truyện
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !selectedStoryId || storyChapters.length === 0}
+                      onClick={() => setExportModalOpen(true)}
+                      className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-btn border border-rimuru-300 bg-rimuru-50 px-3 py-2 font-bold text-rimuru-700 hover:bg-rimuru-100 disabled:opacity-50 dark:border-rimuru-700 dark:bg-rimuru-800 dark:text-rimuru-200"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0" />
+                      <span>Xuất file chương</span>
                     </button>
                     <button
                       type="button"
@@ -1681,19 +1751,100 @@ export default function AdminLayout() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <div>
-                    <FieldLabel>Số chương</FieldLabel>
-                    <input value={chapId} onChange={(e) => setChapId(e.target.value)} placeholder="Ví dụ: 12" className={INPUT_CLS} />
+                <div>
+                  <FieldLabel>Số chương</FieldLabel>
+                  <input value={chapId} onChange={(e) => setChapId(e.target.value)} placeholder="Ví dụ: 12" className={INPUT_CLS} />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 font-bold text-rimuru-800 dark:text-rimuru-100">
+                      <span>Thu phí chương</span>
+                      <input
+                        type="checkbox"
+                        checked={chapPaid}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setChapPaid(on);
+                          if (on) {
+                            if (Number(chapPrice) <= 0) setChapPrice('2000');
+                            setChapVip(true);
+                          } else {
+                            setChapPrice('0');
+                          }
+                        }}
+                      />
+                    </label>
+                    {chapPaid && (
+                      <div className="mt-2">
+                        <FieldLabel>Giá chương (đồng)</FieldLabel>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          value={chapPrice}
+                          onChange={(e) => setChapPrice(e.target.value)}
+                          placeholder="Ví dụ: 2000"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <FieldLabel>Giá chương · 0 là miễn phí</FieldLabel>
-                    <input type="number" inputMode="numeric" value={chapPrice} onChange={(e) => setChapPrice(e.target.value)} placeholder="0" className={INPUT_CLS} />
+
+                  <div className="rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 font-bold text-rimuru-800 dark:text-rimuru-100">
+                      <span>Yêu cầu điểm VIP mở khóa</span>
+                      <input
+                        type="checkbox"
+                        checked={chapNeedPoints}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setChapNeedPoints(on);
+                          if (on) {
+                            if (Number(chapReqPoints) <= 0) setChapReqPoints('1');
+                            setChapVip(true);
+                          } else {
+                            setChapReqPoints('0');
+                          }
+                        }}
+                      />
+                    </label>
+                    {chapNeedPoints && (
+                      <div className="mt-2">
+                        <FieldLabel>Số điểm VIP tối thiểu</FieldLabel>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          value={chapReqPoints}
+                          onChange={(e) => setChapReqPoints(e.target.value)}
+                          placeholder="Ví dụ: 1"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <FieldLabel>Điểm VIP mở khóa · 0 là tắt</FieldLabel>
-                    <input type="number" inputMode="numeric" min="0" value={chapReqPoints} onChange={(e) => setChapReqPoints(e.target.value)} placeholder="0" className={INPUT_CLS} />
-                  </div>
+
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-btn border border-rimuru-200 bg-rimuru-50/70 p-3 dark:border-rimuru-700 dark:bg-rimuru-800/45">
+                    <input
+                      type="checkbox"
+                      checked={chapVip}
+                      onChange={(e) => setChapVip(e.target.checked)}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-rimuru-800 dark:text-rimuru-100">
+                        Chương VIP {chapVip && !chapPaid && !chapNeedPoints ? '· Chưa xuất bản' : ''}
+                      </div>
+                      <div className="text-[11px] leading-snug opacity-75">
+                        {chapVip && !chapPaid && !chapNeedPoints
+                          ? 'Đang ở chế độ Chưa xuất bản: chỉ Admin và Nhà edit xem được.'
+                          : chapVip
+                            ? 'Độc giả cần mua chương hoặc đạt đủ điểm VIP để đọc.'
+                            : 'Tích để khóa VIP. Nếu chưa bật thu phí và điểm VIP, chương sẽ ở trạng thái Chưa xuất bản.'}
+                      </div>
+                    </div>
+                  </label>
                 </div>
 
                 <div>
@@ -1706,7 +1857,14 @@ export default function AdminLayout() {
                     <span className="text-[11px] font-bold text-rimuru-800/85 dark:text-rimuru-200">Nội dung chương</span>
                     <span className="text-[11px] opacity-65">{liveWordCount.toLocaleString('vi-VN')} chữ</span>
                   </div>
-                  <textarea rows={7} value={chapContent} onChange={(e) => setChapContent(e.target.value)} placeholder="Dán hoặc nhập nội dung chương..." className={INPUT_CLS} />
+                  <RichTextEditor
+                    value={chapContent}
+                    onChange={setChapContent}
+                    minHeight={260}
+                    placeholder="Dán hoặc soạn nội dung chương (hỗ trợ định dạng & chèn ảnh)..."
+                    uploadFolder="chapters"
+                    token={token}
+                  />
                 </div>
 
                 <button
@@ -1727,7 +1885,13 @@ export default function AdminLayout() {
                           <div className="min-w-0">
                             <div className="truncate font-semibold">{c.id} · {c.title}</div>
                             <div className="text-[10px] opacity-65">
-                              {c.vip && c.price > 0 ? `${Number(c.price).toLocaleString('vi-VN')}đ` : 'Miễn phí'}
+                              {c.vip && Number(c.price) <= 0 && Number(c.requiredPoints || 0) <= 0
+                                ? 'VIP · Chưa xuất bản'
+                                : c.vip && c.price > 0
+                                  ? `${Number(c.price).toLocaleString('vi-VN')}đ`
+                                  : c.vip && Number(c.requiredPoints || 0) > 0
+                                    ? `VIP · ${c.requiredPoints} điểm`
+                                    : 'Miễn phí'}
                             </div>
                           </div>
                           <div className="flex shrink-0 gap-1.5">
@@ -1783,7 +1947,7 @@ export default function AdminLayout() {
                 <input type="number" inputMode="numeric" value={bulkFromChap} onChange={(e) => setBulkFromChap(e.target.value)} placeholder="1" className={INPUT_CLS} />
               </div>
               <div>
-                <FieldLabel>Giá đồng loạt · 0 là miễn phí</FieldLabel>
+                <FieldLabel>Giá đồng loạt (đồng · nhập 0 nếu miễn phí)</FieldLabel>
                 <input type="number" inputMode="numeric" value={bulkPriceVal} onChange={(e) => setBulkPriceVal(e.target.value)} placeholder="2000" className={INPUT_CLS} />
               </div>
             </div>
@@ -1945,17 +2109,17 @@ export default function AdminLayout() {
         )}
 
         {activeTab === 'customers' && (
-          <div className="grid items-start gap-5 lg:grid-cols-2">
+          <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
             <div className={CARD_CLS}>
               <h2 className="text-sm font-extrabold text-rimuru-700 dark:text-rimuru-300">
                 Thông báo chạy đầu trang · {annList.length}
               </h2>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                 <input
                   value={newAnnText}
                   onChange={(e) => setNewAnnText(e.target.value)}
                   placeholder="Nhập nội dung thông báo..."
-                  className={INPUT_CLS}
+                  className={`${INPUT_CLS} min-w-0 flex-1`}
                 />
                 <button
                   type="button"
@@ -1966,9 +2130,9 @@ export default function AdminLayout() {
                   Thêm
                 </button>
               </div>
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pb-1.5 pr-0.5">
+              <div className="max-h-[420px] min-w-0 space-y-2 overflow-y-auto pb-1.5 pr-0.5">
                 {annList.map((a) => (
-                  <div key={a.id} className="flex items-center justify-between gap-2 rounded-btn border border-rimuru-200 bg-white p-2.5 dark:border-rimuru-800 dark:bg-rimuru-900">
+                  <div key={a.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-btn border border-rimuru-200 bg-white p-2.5 dark:border-rimuru-800 dark:bg-rimuru-900">
                     <span className={`min-w-0 flex-1 break-words ${a.active ? '' : 'line-through opacity-50'}`}>{a.text}</span>
                     <div className="flex shrink-0 gap-1.5">
                       <button
@@ -2029,22 +2193,24 @@ export default function AdminLayout() {
                   )
                   .slice(0, 40)
                   .map((c) => (
-                    <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-btn border border-rimuru-200 bg-white px-3 py-2 dark:border-rimuru-800 dark:bg-rimuru-900">
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-bold">{c.name}</div>
+                    <div key={c.id} className="space-y-2 rounded-btn border border-rimuru-200 bg-white px-3 py-2.5 dark:border-rimuru-800 dark:bg-rimuru-900">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1 truncate font-bold">{c.name}</div>
+                          <strong className="shrink-0 text-rimuru-600 dark:text-rimuru-400">{c.balance.toLocaleString('vi-VN')}đ</strong>
+                        </div>
                         <div className="truncate text-[10px] opacity-65">
                           ID: {c.id} · Mở {c.booksCount} full · {c.chapVipCount} chương · {c.purchasesCount} giao dịch mua
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <strong className="text-rimuru-600 dark:text-rimuru-400">{c.balance.toLocaleString('vi-VN')}đ</strong>
+                      <div className="grid grid-cols-4 gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             navigator.clipboard?.writeText(c.id).catch(() => {});
                             setStatusMsg(`Đã sao chép ID: ${c.id} (${c.name})`);
                           }}
-                          className="rounded-tag border border-rimuru-300 px-2 py-1 text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
+                          className="truncate rounded-tag border border-rimuru-300 px-1.5 py-1 text-center text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
                         >
                           Copy ID
                         </button>
@@ -2054,7 +2220,7 @@ export default function AdminLayout() {
                             setAdjustCid(c.id);
                             setActiveTab('wallet');
                           }}
-                          className="rounded-tag border border-rimuru-300 px-2 py-1 text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
+                          className="truncate rounded-tag border border-rimuru-300 px-1.5 py-1 text-center text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
                         >
                           Chỉnh ví
                         </button>
@@ -2064,7 +2230,7 @@ export default function AdminLayout() {
                             setVipCustomerId(c.id);
                             setActiveTab('vip');
                           }}
-                          className="rounded-tag border border-rimuru-300 px-2 py-1 text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
+                          className="truncate rounded-tag border border-rimuru-300 px-1.5 py-1 text-center text-[10px] font-bold hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800"
                         >
                           Cấp VIP
                         </button>
@@ -2076,7 +2242,7 @@ export default function AdminLayout() {
                             setEditorNameInput(existingEd?.name || c.name || '');
                             setEditorBioInput(existingEd?.bio || '');
                           }}
-                          className={`rounded-tag border px-2 py-1 text-[10px] font-bold ${
+                          className={`truncate rounded-tag border px-1.5 py-1 text-center text-[10px] font-bold ${
                             editorsMap?.[c.id]?.active
                               ? 'border-rimuru-500 bg-rimuru-500 text-white'
                               : 'border-rimuru-300 hover:bg-rimuru-50 dark:border-rimuru-700 dark:hover:bg-rimuru-800'
@@ -2329,13 +2495,13 @@ export default function AdminLayout() {
                   </div>
                 )}
 
-                <div className="flex gap-2">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                   <input
                     value={newChatRoomName}
                     onChange={(e) => setNewChatRoomName(e.target.value)}
                     placeholder="Tên phòng chat mới..."
                     maxLength={55}
-                    className={INPUT_CLS}
+                    className={`${INPUT_CLS} min-w-0 flex-1`}
                   />
                   <button
                     type="button"
@@ -2352,13 +2518,13 @@ export default function AdminLayout() {
               <h2 className="text-sm font-extrabold text-rimuru-700 dark:text-rimuru-300">
                 Quản lý thể loại ({siteTags.length})
               </h2>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 gap-2">
                   <input
                     value={newSiteTag}
                     onChange={(e) => setNewSiteTag(e.target.value)}
                     placeholder="Nhập tên thể loại mới..."
                     maxLength={40}
-                    className={INPUT_CLS}
+                    className={`${INPUT_CLS} min-w-0 flex-1`}
                   />
                   <button
                     type="button"
@@ -2399,6 +2565,15 @@ export default function AdminLayout() {
         )}
         </div>
       </div>
+
+      <ChapterExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        storyId={selectedStoryId}
+        storyTitle={selectedStoryObj?.title || selectedStoryId}
+        chapters={storyChapters}
+        token={token}
+      />
 
       {previewBill && (
         <div
